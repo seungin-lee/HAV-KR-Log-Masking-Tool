@@ -463,40 +463,57 @@ class MainWindow(QMainWindow):
     
     def _show_preview_window(self):
         """Show the preview window"""
-        # Get selected files list
-        selected_files = self.file_selector.get_selected_files()
-        
-        if not selected_files:
-            QMessageBox.information(
-                self, 
-                "File Selection Required", 
-                "Please select files first to preview masking results."
+        try:
+            # Get selected files list
+            selected_files = self.file_selector.get_selected_files()
+            
+            if not selected_files:
+                QMessageBox.warning(
+                    self, 
+                    "File Selection Required", 
+                    "Please select files first to preview masking results."
+                )
+                return
+            
+            # Create and show Preview window
+            preview_window = PreviewWindow(
+                config_manager=self.config_manager,
+                selected_files=selected_files,
+                parent=self
             )
-            return
-        
-        # Create and show Preview window
-        preview_window = PreviewWindow(
-            config_manager=self.config_manager,
-            selected_files=selected_files,
-            parent=self
-        )
-        
-        # Show as non-modal window (main window remains usable)
-        preview_window.show()
+            
+            # Show as non-modal window (main window remains usable)
+            preview_window.show()
+            
+        except Exception as e:
+            QMessageBox.critical(
+                self,
+                "Preview Error", 
+                f"Failed to open preview window:\n{str(e)}"
+            )
     
     def _start_processing(self):
         """Start the masking process"""
-        # Validate configuration
-        is_valid, errors = self.rules_editor.validate_configuration()
-        if not is_valid:
-            QMessageBox.warning(self, "Configuration Error", 
-                              "Please fix the following errors:\n\n" + "\n".join(errors))
-            return
-        
-        # Get selected files
-        selected_files = self.file_selector.get_selected_files()
-        if not selected_files:
-            QMessageBox.information(self, "No Files", "Please select files to process.")
+        try:
+            # Validate configuration
+            is_valid, errors = self.rules_editor.validate_configuration()
+            if not is_valid:
+                QMessageBox.warning(self, "Configuration Error", 
+                                  "Please fix the following errors:\n\n" + "\n".join(errors))
+                return
+            
+            # Get selected files
+            selected_files = self.file_selector.get_selected_files()
+            if not selected_files:
+                QMessageBox.warning(self, "No Files Selected", "Please select files to process.")
+                return
+                
+        except Exception as e:
+            QMessageBox.critical(
+                self,
+                "File Selection Error", 
+                f"Failed to get selected files:\n{str(e)}\n\nPlease select files first."
+            )
             return
         
         # Validate selected files

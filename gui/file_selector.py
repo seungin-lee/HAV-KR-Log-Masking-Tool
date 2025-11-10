@@ -22,6 +22,7 @@ class FileSelectionModel(QFileSystemModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._checked_states = {}  # Dict to store checked states: {file_path: bool}
+        self._root_paths = set()  # Set to store root paths
         self.setRootPath("")
         self.setFilter(QDir.AllDirs | QDir.Files | QDir.NoDotAndDotDot)
         
@@ -119,8 +120,9 @@ class FileSelectionModel(QFileSystemModel):
                         pass  # Skip inaccessible directories
         
         # Collect files from all added root paths
-        for root_path in self._root_paths:
-            collect_checked_files(root_path)
+        if hasattr(self, '_root_paths') and self._root_paths:
+            for root_path in self._root_paths:
+                collect_checked_files(root_path)
         
         return checked_files
     

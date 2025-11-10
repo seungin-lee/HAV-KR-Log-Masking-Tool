@@ -18,14 +18,134 @@ from PyQt5.QtWidgets import (
     QComboBox, QSplitter, QTextEdit, QFileDialog, QMessageBox,
     QProgressBar, QFrame, QWidget, QGroupBox
 )
-from PyQt5.QtGui import QFont, QTextCharFormat, QColor, QTextCursor
+from PyQt5.QtGui import (QFont, QTextCharFormat, QColor, QTextCursor, 
+                        QPainter, QFontMetrics)
 
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from logic.masking_logic import MaskingLogic
 from config.config_manager import ConfigManager
-from gui.diff_view_widget import DiffTextEdit
+
+
+class LineNumberArea(QWidget):
+    """Widget to display line numbers for text edit"""
+    
+    def __init__(self, text_edit):
+        super().__init__(text_edit)
+        self.text_edit = text_edit
+        
+    def sizeHint(self):
+        return self.text_edit.lineNumberAreaWidth()
+    
+    def paintEvent(self, event):
+        self.text_edit.lineNumberAreaPaintEvent(event)
+
+
+class DiffTextEdit(QTextEdit):
+    """Custom QTextEdit with line numbers and diff highlighting"""
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        
+        self.line_number_area = LineNumberArea(self)
+        
+        # Connect signals
+        self.document().blockCountChanged.connect(self.updateLineNumberAreaWidth)
+        self.verticalScrollBar().valueChanged.connect(self.updateLineNumberArea)
+        
+        self.updateLineNumberAreaWidth(0)
+        
+        # Set font to monospace for better diff display
+        font = QFont("Consolas", 10)
+        if not font.exactMatch():
+            font = QFont("Monaco", 10)
+        if not font.exactMatch():
+            font = QFont("Courier New", 10)
+        self.setFont(font)
+        
+        # Set colors for different line types
+        self.colors = {
+            'added': QColor(200, 255, 200),      # Light green
+            'removed': QColor(255, 200, 200),   # Light red
+            'changed': QColor(255, 255, 200),   # Light yellow
+            'normal': QColor(255, 255, 255),    # White
+            'line_number': QColor(128, 128, 128) # Gray
+        }
+        
+    def lineNumberAreaWidth(self):
+        """Calculate width needed for line number area"""
+        digits = 1
+        max_num = max(1, self.document().blockCount())
+        while max_num >= 10:
+            max_num //= 10
+            digits += 1
+        
+        space = 3 + self.fontMetrics().horizontalAdvance('9') * digits
+        return space
+    
+    def updateLineNumberAreaWidth(self, new_block_count):
+        """Update line number area width"""
+        self.setViewportMargins(self.lineNumberAreaWidth(), 0, 0, 0)
+    
+    def updateLineNumberArea(self, value=None):
+        """Update line number area when scrolling"""
+        self.line_number_area.update()
+    
+    def resizeEvent(self, event):
+        """Handle resize events"""
+        super().resizeEvent(event)
+        
+        cr = self.contentsRect()
+        self.line_number_area.setGeometry(
+            cr.left(), cr.top(), 
+            self.lineNumberAreaWidth(), cr.height()
+        )
+    
+    def lineNumberAreaPaintEvent(self, event):
+        """Paint line numbers"""
+        painter = QPainter(self.line_number_area)
+        painter.fillRect(event.rect(), self.colors['normal'])
+        
+        block = self.document().firstBlock()
+        block_number = 0
+        
+        y = 0
+        line_height = self.fontMetrics().height()
+        
+        # Set text color for line numbers
+        painter.setPen(self.colors['line_number'])
+        
+        while block.isValid():
+            if y >= event.rect().top() - line_height and y <= event.rect().bottom() + line_height:
+                number = str(block_number + 1)
+                painter.drawText(0, y, 
+                               self.line_number_area.width() - 3, 
+                               line_height,
+                               Qt.AlignRight, number)
+            
+            block = block.next()
+            block_number += 1
+            y += line_height
+            
+            if y > event.rect().bottom():
+                break
+    
+    def set_diff_content(self, lines: List[str], line_types: List[str]):
+        """Set content with diff highlighting"""
+        self.clear()
+        cursor = self.textCursor()
+        
+        for line, line_type in zip(lines, line_types):
+            # Set background color based on line type
+            char_format = QTextCharFormat()
+            if line_type in self.colors:
+                char_format.setBackground(self.colors[line_type])
+            else:
+                char_format.setBackground(self.colors['normal'])
+            
+            cursor.setCharFormat(char_format)
+            cursor.insertText(line + '\n')
 
 
 class PreviewWorker(QThread):
@@ -45,8 +165,8 @@ class PreviewWorker(QThread):
                 content = f.read()
             
             # Create masking logic
-            top_module = self.config_manager.get_top_module_name()
-            rules = self.config_manager.get_rules()
+            top_module = self.config_manager.top_module_name
+            rules = self.config_manager.get_masking_rules()
             
             if not top_module:
                 self.error_occurred.emit("Top Module Name is not configured.")
@@ -61,7 +181,9 @@ class PreviewWorker(QThread):
             
             for line in lines:
                 original_lines.append(line)
-                masked_line = masking_logic.process_line(line)
+                masked_line_result = masking_logic.process_line(line)
+                # process_line returns (masked_line, is_modified)
+                masked_line = masked_line_result[0] if isinstance(masked_line_result, tuple) else masked_line_result
                 masked_lines.append(masked_line)
             
             original_text = '\n'.join(original_lines)
@@ -297,23 +419,31 @@ class PreviewWindow(QDialog):
     
     def update_preview(self):
         """Update preview"""
-        current_file = self.file_combo.currentData()
-        if not current_file or not os.path.exists(current_file):
-            QMessageBox.warning(self, "Error", "Please select a valid file.")
-            return
+        try:
+            current_file = self.file_combo.currentData()
+            if not current_file or not os.path.exists(current_file):
+                QMessageBox.warning(self, "Error", "Please select a valid file.")
+                return
+                
+            # Validate Top Module Name
+            top_module = self.config_manager.top_module_name
+            if not top_module:
+                QMessageBox.warning(
+                    self, 
+                    "Configuration Error", 
+                    "Top Module Name is not configured.\nPlease set Top Module Name in the main window."
+                )
+                return
             
-        # Validate Top Module Name
-        top_module = self.config_manager.get_top_module_name()
-        if not top_module:
-            QMessageBox.warning(
-                self, 
-                "Configuration Error", 
-                "Top Module Name is not configured.\nPlease set Top Module Name in the main window."
+            # Start worker thread for preview generation
+            self.start_preview_worker(current_file)
+            
+        except Exception as e:
+            QMessageBox.critical(
+                self,
+                "Preview Error",
+                f"Failed to update preview:\n{str(e)}"
             )
-            return
-        
-        # Start worker thread for preview generation
-        self.start_preview_worker(current_file)
     
     def start_preview_worker(self, file_path: str):
         """Start preview worker"""
