@@ -25,8 +25,8 @@
    * 설정파일은 특정 경로에서 불러올 수 있습니다. 이때 설정파일은 .masking\_config/config.json 에 저장이 됩니다. 즉, 불러온 원본은 변경하지 않습니다.  
 1. **규칙 변경 (GUI → Config):**  
    * 사용자가 gui/rules\_editor.py 내의 QTableView를 통해 규칙을 수정/추가/삭제합니다.  
-   * RulesTableModel은 변경 사항을 ConfigManager의 인스턴스로 즉시 전달합니다.  
-   * ConfigManager는 내부 데이터를 업데이트하고, **파일 I/O를 통해 설정 파일에 변경 사항을 즉시 반영하여 영구 보존**합니다.  
+   * RulesTableModel은 변경 사항을 ConfigManager의 인스턴스로 전달하여 **메모리에서만 업데이트**합니다.  
+   * ConfigManager는 내부 데이터를 업데이트하지만, **명시적으로 저장 버튼을 클릭할 때만 파일 I/O를 통해 설정 파일에 변경 사항을 반영**합니다.  
 2. **로직 전달 (Config → Logic):**  
    * '마스킹 실행' 버튼 클릭 시, MainWindow는 WorkerThread를 시작하면서 ConfigManager로부터 **Top Module Name** 및 **최신 규칙 목록**을 인자로 전달받아 MaskingLogic에 주입합니다.
 
@@ -86,7 +86,9 @@
 | 기능 | 구현 방법 (PyQt) | 기술적 상세 |
 | :---- | :---- | :---- |
 | **규칙 목록 표시** | QTableView 위젯 및 QAbstractTableModel을 상속받은 RulesTableModel 사용 | 규칙 데이터(단어, 치환 내용)를 테이블 형태로 표시하며, QTableView의 delegates를 사용하여 인라인 편집(In-line Editing)을 지원합니다. |
-| **규칙 추가 ('Add')** | GUI 입력 필드(QLineEdit)의 내용을 ConfigManager로 전달 | 'Add' 버튼 클릭 시: 1\. RulesTableModel에 데이터를 추가하고 뷰를 업데이트합니다. 2\. ConfigManager.save\_rules()를 호출하여 **JSON/YAML 파일에 즉시 쓰기**를 실행합니다. |
+| **규칙 추가 ('Add')** | GUI 입력 필드(QLineEdit)의 내용을 ConfigManager로 전달 | 'Add' 버튼 클릭 시: 1\. RulesTableModel에 데이터를 추가하고 뷰를 업데이트합니다. 2\. 변경 사항은 **메모리에만 반영**되며, **'Save Configuration' 버튼 클릭 시에만 JSON/YAML 파일에 저장**됩니다. |
+| **설정 저장 ('Save Configuration')** | GUI의 Save 버튼 및 메뉴를 통한 명시적 저장 | 1\. Rules Editor 및 File 메뉴에 'Save Configuration' 버튼/메뉴 제공 2\. 클릭 시 ConfigManager.save\_config()를 호출하여 현재 메모리의 모든 설정을 파일에 저장 3\. 저장 완료 시 사용자에게 확인 메시지 표시 |
+| **설정 불러오기 ('Load Configuration')** | 외부 설정 파일 로드 기능 | 1\. Rules Editor 및 File 메뉴에 'Load Configuration' 버튼/메뉴 제공 2\. 파일 다이얼로그를 통해 JSON/YAML 설정 파일 선택 3\. 선택된 파일을 읽어서 .masking\_config/config.json에 저장 (원본 파일은 변경하지 않음) 4\. 로드된 설정을 GUI에 즉시 반영 |
 | **Top Module Name 설정** | MainWindow 또는 RulesEditor 내에 전용 QLineEdit 위젯 사용 | 이 값은 ConfigManager가 직접 관리하며, 규칙과 함께 설정 파일에 저장됩니다. 이 필드는 마스킹 실행 시 필수(Not Null)로 검증되어야 합니다. |
 
 ### **4.3.5. SoC Hierarchy Path 마스킹 로직 (logic/masking\_logic.py)**
