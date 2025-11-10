@@ -9,7 +9,8 @@
 | main.py | 애플리케이션 진입점 및 초기화 | QApplication, MainWindow 인스턴스화 | gui/MainWindow.py, ConfigManager |
 | config/config\_manager.py | 설정 파일(JSON/YAML) 관리 및 저장소 | ConfigManager, RuleModel | GUI (Rules Editor), MaskingLogic |
 | logic/masking\_logic.py | 핵심 마스킹 알고리즘 구현 | MaskingLogic, mask\_hierarchy\_path(), apply\_regex\_rules() | WorkerThread |
-| logic/worker\_thread.py | 비동기 파일 처리 및 모니터링 | WorkerThread (QThread 상속), pyqtSignal | MaskingLogic, MainWindow (Signal) |
+| logic/worker\_thread.py | 비동기 파일 처리 및 모니터링 | WorkerThread (QThread 상속), pyqtSignal | MaskingLogic, FileStructureManager, MainWindow (Signal) |
+| logic/file\_structure\_manager.py | 출력 파일 계층 구조 보존 관리 | FileStructureManager, calculate\_common\_root(), generate\_output\_path() | WorkerThread, MaskingLogic |
 | gui/main\_window.py | 메인 GUI 레이아웃 및 사용자 이벤트 처리 | MainWindow (QMainWindow 상속) | 모든 GUI 컴포넌트, WorkerThread |
 | gui/rules\_editor.py | 마스킹 규칙 동적 편집 화면 | RulesEditor (QWidget), RulesTableModel | ConfigManager |
 | gui/file\_selector.py | 파일/폴더 선택 및 제외 Treeview 관리 | FileTreeView (QTreeView), FileSelectionModel | MainWindow |
@@ -71,13 +72,41 @@
 | **경로 탐지 및 마스킹** | mask\_hierarchy\_path(line, top\_module\_name, delimiter='.') | 1\. **정규식 탐지:** 입력된 top\_module\_name을 사용하여 로그 라인 내에서 전체 Path를 탐지합니다. 2\. **분할:** 탐지된 경로 문자열을 경로 구분자(., /)를 기준으로 **리스트**로 분할합니다. 3\. **요소 분리:** 첫 번째 요소(Top)와 마지막 요소(Leaf)를 추출하고, 중간 요소 리스트를 식별합니다. 4\. **마스킹 처리:** 중간 요소 리스트의 길이(N)만큼 \*를 생성하여 새로운 중간 요소 리스트를 만듭니다. (e.g., \['a', 'b', 'c'\] $\\rightarrow$ \['\*', '\*', '\*'\]). 5\. **재결합:** Top, 새로운 중간 요소, Leaf를 **경로 구분자로 다시 결합**합니다. 6\. **치환:** 원본 로그 라인에서 탐지된 경로를 이 최종 마스킹 경로로 대체합니다. |
 | **일반 규칙 적용** | apply\_regex\_rules(line, rules) | ConfigManager에서 로드된 **추가 마스킹 규칙** 목록(단어/Regex 및 치환 내용)을 순회하며, 로그 라인에 대해 re.sub() 함수를 호출하여 치환을 수행합니다. 이때, **Hierarchy Path 마스킹이 일반 규칙보다 먼저 실행**되어야 충돌을 방지할 수 있습니다. |
 
-### **4.3.4. 비동기 파일 처리 (logic/worker\_thread.py)**
+### **4.3.4. 출력 파일 계층 구조 보존 (logic/file\_structure\_manager.py)**
+
+다중 파일 처리 시 원본 디렉터리 구조를 출력 경로에 동일하게 재현하는 기능을 담당합니다.
+
+| 기능 | 구현 방식 | 기술적 상세 |
+| :---- | :---- | :---- |
+| **공통 루트 경로 감지** | calculate\_common\_root(file\_paths: List[str]) -> str | 입력된 파일 경로들의 공통 상위 디렉터리를 자동으로 계산합니다. pathlib.Path.parents를 활용하여 모든 파일이 공유하는 가장 깊은 디렉터리를 찾습니다. |
+| **상대 경로 계산** | get\_relative\_path(file\_path: str, root\_path: str) -> str | 각 파일의 공통 루트를 기준으로 한 상대 경로를 계산합니다. 이 상대 경로가 출력 디렉터리 구조의 기준이 됩니다. |
+| **출력 경로 생성** | generate\_output\_path(input\_file: str, output\_dir: str, preserve\_structure: bool) -> str | 1\. preserve\_structure=True 시 계층 구조를 보존합니다. 2\. 출력 경로 = output\_dir + 상대\_경로 형태로 생성합니다. 3\. 필요시 중간 디렉터리들을 재귀적으로 생성(mkdir -p)합니다. |
+| **디렉터리 생성** | ensure\_output\_directories(output\_path: str) -> bool | os.makedirs(exist\_ok=True)를 사용하여 출력 파일이 위치할 모든 상위 디렉터리를 미리 생성합니다. 권한 오류 등 예외 처리를 포함합니다. |
+
+**구현 예시:**
+```python
+# 입력 파일들
+input_files = [
+    "/project/logs/debug/error.log",
+    "/project/logs/info.log", 
+    "/project/config.txt"
+]
+
+# 공통 루트: /project
+# 출력 디렉터리: /output
+# 결과:
+# /output/logs/debug/error.log
+# /output/logs/info.log  
+# /output/config.txt
+```
+
+### **4.3.5. 비동기 파일 처리 (logic/worker\_thread.py)**
 
 대용량 로그 파일 처리를 위한 비동기 I/O 및 진행률 보고를 담당합니다.
 
 | 기능 | 구현 방식 | 기술적 상세 |
 | :---- | :---- | :---- |
-| **백그라운드 처리** | WorkerThread 클래스 내의 run() 메서드에 파일 처리 로직 구현 | WorkerThread의 run() 메서드 내에서 파일 목록을 순회하며 MaskingLogic.process\_file() 함수를 호출합니다. |
-| **파일 I/O 효율성** | 스트림(Stream) 기반 처리 | 파일을 한 번에 메모리에 로드하지 않고, with open(...)을 사용하여 파일을 열고 **라인별로 읽고 쓰기**를 진행합니다. 마스킹된 내용은 **임시 파일**에 씁니다. 처리가 완료된 후, 출력 옵션(3.5)에 따라 임시 파일을 최종 출력 파일로 이동(Rename)하거나 원본을 덮어씁니다. |
+| **백그라운드 처리** | WorkerThread 클래스 내의 run() 메서드에 파일 처리 로직 구현 | WorkerThread의 run() 메서드 내에서 파일 목록을 순회하며 MaskingLogic.process\_file() 함수를 호출합니다. **계층 구조 보존을 위해 FileStructureManager를 통합**합니다. |
+| **파일 I/O 효율성** | 스트림(Stream) 기반 처리 | 파일을 한 번에 메모리에 로드하지 않고, with open(...)을 사용하여 파일을 열고 **라인별로 읽고 쓰기**를 진행합니다. 마스킹된 내용은 **임시 파일**에 씁니다. 처리가 완료된 후, **계층 구조를 보존한 최종 출력 경로**로 임시 파일을 이동(Rename)합니다. |
 | **진행률 보고** | pyqtSignal 사용 | WorkerThread 클래스 내부에 progress\_signal \= pyqtSignal(int, str) 등을 정의하고, 파일 하나를 처리할 때마다 이 시그널을 emit하여 메인 스레드의 Progress Bar를 업데이트합니다. |
 
