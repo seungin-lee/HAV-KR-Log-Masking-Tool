@@ -72,41 +72,28 @@
 | **경로 탐지 및 마스킹** | mask\_hierarchy\_path(line, top\_module\_name, delimiter='.') | 1\. **정규식 탐지:** 입력된 top\_module\_name을 사용하여 로그 라인 내에서 전체 Path를 탐지합니다. 2\. **분할:** 탐지된 경로 문자열을 경로 구분자(., /)를 기준으로 **리스트**로 분할합니다. 3\. **요소 분리:** 첫 번째 요소(Top)와 마지막 요소(Leaf)를 추출하고, 중간 요소 리스트를 식별합니다. 4\. **마스킹 처리:** 중간 요소 리스트의 길이(N)만큼 \*를 생성하여 새로운 중간 요소 리스트를 만듭니다. (e.g., \['a', 'b', 'c'\] $\\rightarrow$ \['\*', '\*', '\*'\]). 5\. **재결합:** Top, 새로운 중간 요소, Leaf를 **경로 구분자로 다시 결합**합니다. 6\. **치환:** 원본 로그 라인에서 탐지된 경로를 이 최종 마스킹 경로로 대체합니다. |
 | **일반 규칙 적용** | apply\_regex\_rules(line, rules) | ConfigManager에서 로드된 **추가 마스킹 규칙** 목록(단어/Regex 및 치환 내용)을 순회하며, 로그 라인에 대해 re.sub() 함수를 호출하여 치환을 수행합니다. 이때, **Hierarchy Path 마스킹이 일반 규칙보다 먼저 실행**되어야 충돌을 방지할 수 있습니다. |
 
-### **4.3.4. 출력 파일 계층 구조 보존 (logic/file\_structure\_manager.py)**
+### **4.3.4. 출력 파일 계층 구조 보존 및 안전한 저장 (logic/file\_structure\_manager.py)**
 
-다중 파일 처리 시 원본 디렉터리 구조를 출력 경로에 동일하게 재현하는 기능을 담당합니다.
+원본 파일 보호 및 계층 구조 보존을 위한 안전한 출력 관리 기능을 담당합니다.
 
 | 기능 | 구현 방식 | 기술적 상세 |
 | :---- | :---- | :---- |
+| **출력 디렉터리 결정** | determine\_output\_directory(user\_specified: str = None) -> str | 1\. 사용자 지정 경로가 있으면 해당 경로 사용 2\. 미지정 시 현재 경로에 'output\_masking' 폴더 생성 3\. 디렉터리 존재 여부 확인 및 자동 생성 |
+| **파일 충돌 검사** | check\_file\_conflicts(file\_mappings: Dict[str, str]) -> List[str] | 출력 경로에 기존 파일이 존재하는지 미리 검사하여 충돌 목록을 반환합니다. GUI에서 사용자 확인 다이얼로그 표시를 위해 사용됩니다. |
 | **공통 루트 경로 감지** | calculate\_common\_root(file\_paths: List[str]) -> str | 입력된 파일 경로들의 공통 상위 디렉터리를 자동으로 계산합니다. pathlib.Path.parents를 활용하여 모든 파일이 공유하는 가장 깊은 디렉터리를 찾습니다. |
 | **상대 경로 계산** | get\_relative\_path(file\_path: str, root\_path: str) -> str | 각 파일의 공통 루트를 기준으로 한 상대 경로를 계산합니다. 이 상대 경로가 출력 디렉터리 구조의 기준이 됩니다. |
-| **출력 경로 생성** | generate\_output\_path(input\_file: str, output\_dir: str, preserve\_structure: bool) -> str | 1\. preserve\_structure=True 시 계층 구조를 보존합니다. 2\. 출력 경로 = output\_dir + 상대\_경로 형태로 생성합니다. 3\. 필요시 중간 디렉터리들을 재귀적으로 생성(mkdir -p)합니다. |
-| **디렉터리 생성** | ensure\_output\_directories(output\_path: str) -> bool | os.makedirs(exist\_ok=True)를 사용하여 출력 파일이 위치할 모든 상위 디렉터리를 미리 생성합니다. 권한 오류 등 예외 처리를 포함합니다. |
+| **출력 경로 생성** | generate\_output\_path(input\_file: str, output\_dir: str) -> str | 1\. 항상 계층 구조를 보존합니다(preserve\_structure=True 고정) 2\. 출력 경로 = output\_dir + 상대\_경로 형태로 생성 3\. 필요시 중간 디렉터리들을 재귀적으로 생성(mkdir -p) |
+| **안전한 파일 쓰기** | safe\_write\_file(content: str, output\_path: str, overwrite: bool) -> bool | 1\. 원본 파일 변경 방지를 위한 안전장치 2\. overwrite 플래그에 따른 파일 덮어쓰기 처리 3\. 임시 파일 사용 후 원자적 이동(atomic move) |
 
-**구현 예시:**
-```python
-# 입력 파일들
-input_files = [
-    "/project/logs/debug/error.log",
-    "/project/logs/info.log", 
-    "/project/config.txt"
-]
-
-# 공통 루트: /project
-# 출력 디렉터리: /output
-# 결과:
-# /output/logs/debug/error.log
-# /output/logs/info.log  
-# /output/config.txt
-```
 
 ### **4.3.5. 비동기 파일 처리 (logic/worker\_thread.py)**
 
-대용량 로그 파일 처리를 위한 비동기 I/O 및 진행률 보고를 담당합니다.
+대용량 로그 파일 처리를 위한 비동기 I/O 및 안전한 출력 관리를 담당합니다.
 
 | 기능 | 구현 방식 | 기술적 상세 |
 | :---- | :---- | :---- |
-| **백그라운드 처리** | WorkerThread 클래스 내의 run() 메서드에 파일 처리 로직 구현 | WorkerThread의 run() 메서드 내에서 파일 목록을 순회하며 MaskingLogic.process\_file() 함수를 호출합니다. **계층 구조 보존을 위해 FileStructureManager를 통합**합니다. |
-| **파일 I/O 효율성** | 스트림(Stream) 기반 처리 | 파일을 한 번에 메모리에 로드하지 않고, with open(...)을 사용하여 파일을 열고 **라인별로 읽고 쓰기**를 진행합니다. 마스킹된 내용은 **임시 파일**에 씁니다. 처리가 완료된 후, **계층 구조를 보존한 최종 출력 경로**로 임시 파일을 이동(Rename)합니다. |
+| **출력 디렉터리 관리** | 시작 시 출력 경로 결정 및 충돌 검사 | 1\. FileStructureManager.determine\_output\_directory()를 호출하여 출력 경로 결정 2\. 파일 충돌 검사 후 GUI로 결과 전달 3\. 사용자 확인 후 처리 진행 |
+| **백그라운드 처리** | WorkerThread 클래스 내의 run() 메서드에 파일 처리 로직 구현 | WorkerThread의 run() 메서드 내에서 파일 목록을 순회하며 MaskingLogic.process\_file() 함수를 호출합니다. **원본 파일 보호를 위해 항상 별도 출력 경로 사용**합니다. |
+| **안전한 파일 I/O** | 스트림(Stream) 기반 처리 + 원자적 쓰기 | 1\. 파일을 라인별로 읽어 처리 (메모리 효율성) 2\. 마스킹된 내용은 **임시 파일**에 먼저 작성 3\. 처리 완료 후 **안전한 원자적 이동**으로 최종 출력 경로에 배치 4\. **원본 파일은 절대 변경되지 않도록 보장** |
 | **진행률 보고** | pyqtSignal 사용 | WorkerThread 클래스 내부에 progress\_signal \= pyqtSignal(int, str) 등을 정의하고, 파일 하나를 처리할 때마다 이 시그널을 emit하여 메인 스레드의 Progress Bar를 업데이트합니다. |
 
