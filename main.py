@@ -110,7 +110,7 @@ def create_splash_screen() -> QSplashScreen:
         painter.setFont(title_font)
         painter.setPen(Qt.darkBlue)
         title_rect = QRect(0, 80, pixmap.width(), 40)
-        painter.drawText(title_rect, Qt.AlignCenter, "Log Masking Tool")
+        painter.drawText(title_rect, Qt.AlignCenter, "HAV KR Log Masking Tool")
         
         # Error message
         error_font = QFont("Arial", 10)

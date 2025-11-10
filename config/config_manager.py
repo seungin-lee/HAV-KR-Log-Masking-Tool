@@ -85,7 +85,7 @@ class ConfigManager:
         try:
             with open(self.config_file, 'w', encoding='utf-8') as f:
                 json.dump(config_data, f, indent=2, ensure_ascii=False)
-            print(f"Configuration saved to {self.config_file}")
+            # print(f"Configuration saved to {self.config_file}")  # Removed noisy output
         except Exception as e:
             print(f"Error saving config: {e}")
     
@@ -122,7 +122,7 @@ class ConfigManager:
             # Save to default location (does not modify the original file)
             self.save_config()
             
-            print(f"Configuration loaded from {file_path} and saved to {self.config_file}")
+            # print(f"Configuration loaded from {file_path} and saved to {self.config_file}")  # GUI will handle messaging
             return True
             
         except Exception as e:
@@ -137,18 +137,12 @@ class ConfigManager:
     @top_module_name.setter
     def top_module_name(self, value: str) -> None:
         """
-        Set top module name and save to disk
+        Set top module name (no automatic save - use save_config() explicitly)
         
         Args:
             value: New top module name (e.g., "hdl_top", "tb_top")
         """
         self._top_module_name = value.strip()
-        # Only save if the value actually changed to avoid excessive saves
-        if hasattr(self, '_last_top_module') and self._last_top_module != self._top_module_name:
-            self.save_config()
-        elif not hasattr(self, '_last_top_module'):
-            self._last_top_module = self._top_module_name
-            self.save_config()
     
     def get_masking_rules(self) -> List[Dict[str, str]]:
         """
@@ -161,7 +155,7 @@ class ConfigManager:
     
     def add_masking_rule(self, pattern: str, replacement: str) -> None:
         """
-        Add a new masking rule and immediately save to disk
+        Add a new masking rule (no automatic save - use save_config() explicitly)
         
         Args:
             pattern: Pattern to match (can be regex)
@@ -169,11 +163,10 @@ class ConfigManager:
         """
         rule = {"pattern": pattern.strip(), "replacement": replacement.strip()}
         self._masking_rules.append(rule)
-        self.save_config()
     
     def update_masking_rule(self, index: int, pattern: str, replacement: str) -> bool:
         """
-        Update existing masking rule at given index
+        Update existing masking rule at given index (no automatic save - use save_config() explicitly)
         
         Args:
             index: Index of rule to update
@@ -188,13 +181,12 @@ class ConfigManager:
                 "pattern": pattern.strip(),
                 "replacement": replacement.strip()
             }
-            self.save_config()
             return True
         return False
     
     def delete_masking_rule(self, index: int) -> bool:
         """
-        Delete masking rule at given index
+        Delete masking rule at given index (no automatic save - use save_config() explicitly)
         
         Args:
             index: Index of rule to delete
@@ -204,16 +196,14 @@ class ConfigManager:
         """
         if 0 <= index < len(self._masking_rules):
             self._masking_rules.pop(index)
-            self.save_config()
             return True
         return False
     
     def clear_masking_rules(self) -> None:
         """
-        Clear all masking rules and save to disk
+        Clear all masking rules (no automatic save - use save_config() explicitly)
         """
         self._masking_rules.clear()
-        self.save_config()
     
     def is_valid_config(self) -> Tuple[bool, List[str]]:
         """

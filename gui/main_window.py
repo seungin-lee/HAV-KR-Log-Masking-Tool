@@ -378,11 +378,17 @@ class MainWindow(QMainWindow):
         load_config_action.triggered.connect(self._load_config_file)
         file_menu.addAction(load_config_action)
         
-        # Save config action
-        save_config_action = QAction('Save Configuration...', self)
-        save_config_action.setShortcut('Ctrl+S')
-        save_config_action.triggered.connect(self._save_config_file)
-        file_menu.addAction(save_config_action)
+        # Save config action (to default location)
+        save_action = QAction('Save Configuration', self)
+        save_action.setShortcut('Ctrl+S')
+        save_action.triggered.connect(self._save_config)
+        file_menu.addAction(save_action)
+        
+        # Export config action (to external file)
+        export_config_action = QAction('Export Configuration As...', self)
+        export_config_action.setShortcut('Ctrl+Shift+S')
+        export_config_action.triggered.connect(self._export_config_file)
+        file_menu.addAction(export_config_action)
         
         file_menu.addSeparator()
         
@@ -408,6 +414,8 @@ class MainWindow(QMainWindow):
         # Rules editor changes
         self.rules_editor.rules_updated.connect(self._on_rules_updated)
         self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
+        self.rules_editor.load_config_requested.connect(self._load_config_file)
+        self.rules_editor.save_config_requested.connect(self._save_config)
         
         # Processing control
         self.processing_control.start_processing.connect(self._start_processing)
@@ -450,15 +458,15 @@ class MainWindow(QMainWindow):
             self.status_bar.showMessage(f"{count} files selected")
     
     def _on_rules_updated(self, rules: List[Dict[str, str]]):
-        """Handle rules updates"""
-        # Update config manager
+        """Handle rules updates (in memory only - no auto save)"""
+        # Update config manager in memory only
         self.config_manager.clear_masking_rules()
         for rule in rules:
             if rule.get('pattern') and rule.get('replacement'):
                 self.config_manager.add_masking_rule(rule['pattern'], rule['replacement'])
     
     def _on_top_module_changed(self, top_module_name: str):
-        """Handle top module name changes"""
+        """Handle top module name changes (in memory only - no auto save)"""
         self.config_manager.top_module_name = top_module_name
     
     def _show_preview_window(self):
@@ -665,11 +673,17 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Load Error", 
                                   f"Failed to load configuration from {file_path}")
     
-    def _save_config_file(self):
-        """Save configuration to file"""
+    def _save_config(self):
+        """Save current configuration to default location"""
+        self.config_manager.save_config()
+        QMessageBox.information(self, "Configuration Saved", 
+                              "Configuration saved successfully!")
+    
+    def _export_config_file(self):
+        """Export configuration to external file"""
         file_path, selected_filter = QFileDialog.getSaveFileName(
             self, 
-            "Save Configuration", 
+            "Export Configuration", 
             "masking_config.json", 
             "JSON files (*.json);;YAML files (*.yaml)"
         )
@@ -679,11 +693,11 @@ class MainWindow(QMainWindow):
             format_type = 'yaml' if 'yaml' in selected_filter.lower() else 'json'
             
             if self.config_manager.export_config(file_path, format_type):
-                QMessageBox.information(self, "Configuration Saved", 
-                                      f"Configuration saved to {file_path}")
+                QMessageBox.information(self, "Configuration Exported", 
+                                      f"Configuration exported to {file_path}")
             else:
-                QMessageBox.warning(self, "Save Error", 
-                                  f"Failed to save configuration to {file_path}")
+                QMessageBox.warning(self, "Export Error", 
+                                  f"Failed to export configuration to {file_path}")
     
     def _show_about(self):
         """Show about dialog"""

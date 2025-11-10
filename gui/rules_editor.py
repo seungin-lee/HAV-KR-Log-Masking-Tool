@@ -194,6 +194,8 @@ class RulesEditor(QWidget):
     # Signals
     rules_updated = pyqtSignal(list)  # Emitted when rules are changed
     top_module_changed = pyqtSignal(str)  # Emitted when top module name changes
+    load_config_requested = pyqtSignal()  # Emitted when load button is clicked
+    save_config_requested = pyqtSignal()  # Emitted when save button is clicked
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -252,11 +254,18 @@ class RulesEditor(QWidget):
         self.add_rule_btn = QPushButton("Add Rule")
         self.remove_rule_btn = QPushButton("Remove Selected")
         self.clear_rules_btn = QPushButton("Clear All")
+        self.load_config_btn = QPushButton("Load Configuration")
+        self.save_config_btn = QPushButton("Save Configuration")
+        
+        self.load_config_btn.setStyleSheet("QPushButton { font-weight: bold; color: #006600; }")
+        self.save_config_btn.setStyleSheet("QPushButton { font-weight: bold; color: #0066cc; }")
         
         button_layout.addWidget(self.add_rule_btn)
         button_layout.addWidget(self.remove_rule_btn)
         button_layout.addWidget(self.clear_rules_btn)
         button_layout.addStretch()
+        button_layout.addWidget(self.load_config_btn)
+        button_layout.addWidget(self.save_config_btn)
         
         layout.addLayout(button_layout)
         
@@ -306,6 +315,8 @@ class RulesEditor(QWidget):
         self.add_rule_btn.clicked.connect(self._add_rule)
         self.remove_rule_btn.clicked.connect(self._remove_selected_rules)
         self.clear_rules_btn.clicked.connect(self._clear_all_rules)
+        self.load_config_btn.clicked.connect(self._load_config)
+        self.save_config_btn.clicked.connect(self._save_config)
         
         # Quick add functionality
         self.quick_add_btn.clicked.connect(self._quick_add_rule)
@@ -395,6 +406,14 @@ class RulesEditor(QWidget):
         """Handle rules changes"""
         rules = self.rules_model.get_rules()
         self.rules_updated.emit(rules)
+    
+    def _load_config(self):
+        """Handle load configuration button click"""
+        self.load_config_requested.emit()
+    
+    def _save_config(self):
+        """Handle save configuration button click"""
+        self.save_config_requested.emit()
     
     def set_top_module_name(self, name: str):
         """Set the top module name"""
