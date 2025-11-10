@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import QApplication, QMessageBox, QSplashScreen
 from PyQt5.QtCore import Qt, QTimer, QRect
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QFont, QColor, QPen, QLinearGradient
 from gui.main_window import MainWindow
+from gui.message_utils import show_scrollable_message
 from app_info import AppInfo
 
 
@@ -198,12 +199,9 @@ def create_main_window() -> MainWindow:
         return window
         
     except Exception as e:
-        QMessageBox.critical(
-            None, 
-            "Initialization Error", 
-            f"Failed to create main window:\n{str(e)}\n\n"
-            "Please check that all dependencies are installed correctly."
-        )
+        error_message = (f"Failed to create main window:\n{str(e)}\n\n"
+                        "Please check that all dependencies are installed correctly.")
+        show_scrollable_message(None, "Initialization Error", error_message, "critical")
         raise
 
 
@@ -258,10 +256,11 @@ def main():
                 
             except Exception as e:
                 splash.close()
-                QMessageBox.critical(
+                show_scrollable_message(
                     None, 
                     "Startup Error", 
-                    f"Failed to initialize application:\n{str(e)}"
+                    f"Failed to initialize application:\n{str(e)}",
+                    "critical"
                 )
                 app.quit()
         
@@ -281,12 +280,9 @@ def main():
         
         # Try to show error dialog if QApplication exists
         if 'app' in locals():
-            QMessageBox.critical(
-                None, 
-                "Critical Error", 
-                f"A critical error occurred:\n{str(e)}\n\n"
-                "The application will now exit."
-            )
+            error_message = (f"A critical error occurred:\n{str(e)}\n\n"
+                           "The application will now exit.")
+            show_scrollable_message(None, "Critical Error", error_message, "critical")
         
         sys.exit(1)
 

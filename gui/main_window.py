@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                             QSplitter, QPushButton, QProgressBar, QLabel, 
                             QStatusBar, QMenuBar, QAction, QMessageBox, 
                             QFileDialog, QTextEdit, QTabWidget, QGroupBox,
-                            QCheckBox, QSpinBox, QFrame, QLineEdit)
+                            QCheckBox, QSpinBox, QFrame, QLineEdit, QDialog)
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QThread
 from PyQt5.QtGui import QIcon, QFont, QPixmap
 import os
@@ -34,6 +34,7 @@ from .file_selector import FileSelector
 from .rules_editor import RulesEditor
 from .conflict_dialog import FileConflictDialog
 from .preview_window import PreviewWindow
+from .message_utils import show_scrollable_message, show_scrollable_question
 
 
 class ProcessingControlWidget(QWidget):
@@ -520,8 +521,8 @@ class MainWindow(QMainWindow):
             # Validate configuration
             is_valid, errors = self.rules_editor.validate_configuration()
             if not is_valid:
-                QMessageBox.warning(self, "Configuration Error", 
-                                  "Please fix the following errors:\n\n" + "\n".join(errors))
+                error_message = "Please fix the following errors:\n\n" + "\n".join(errors)
+                show_scrollable_message(self, "Configuration Error", error_message, "warning")
                 return
             
             # Get selected files
@@ -544,13 +545,12 @@ class MainWindow(QMainWindow):
             message = "The following files are invalid:\n\n" + "\n".join(invalid_files)
             if valid_files:
                 message += f"\n\nContinue with {len(valid_files)} valid files?"
-                reply = QMessageBox.question(self, "Invalid Files", message, 
-                                           QMessageBox.Yes | QMessageBox.No)
-                if reply != QMessageBox.Yes:
+                reply = show_scrollable_question(self, "Invalid Files", message)
+                if reply != QDialog.Accepted:
                     return
                 selected_files = valid_files
             else:
-                QMessageBox.warning(self, "Invalid Files", message)
+                show_scrollable_message(self, "Invalid Files", message, "warning")
                 return
         
         # Get output options
