@@ -1,0 +1,20 @@
+# Sample log file for testing SoC hierarchy masking
+# This file contains various hierarchy paths and sensitive information
+
+[2023-11-10 10:15:32] INFO: Starting simulation for project_phoenix
+[2023-11-10 10:15:33] DEBUG: Initializing hdl_top module
+[2023-11-10 10:15:34] INFO: Signal hdl_top.cpu.alu.adder.carry_out = 1'b1
+[2023-11-10 10:15:35] WARNING: Signal hdl_top.cpu.cache.controller.hit_miss = 1'b0
+[2023-11-10 10:15:36] ERROR: Invalid data at hdl_top.memory.ddr_controller.bank_select.addr[31:0]
+[2023-11-10 10:15:37] INFO: Testing signal hdl_top.io.uart.tx_data with secret_pattern_123
+[2023-11-10 10:15:38] DEBUG: hdl_top.cpu.pipeline.decode.instruction_reg updated
+[2023-11-10 10:15:39] INFO: Project codename: ALPHA_2024_SECURE
+[2023-11-10 10:15:40] TRACE: hdl_top.clock_gen.pll.feedback_divider ratio set
+[2023-11-10 10:15:41] ERROR: hdl_top.debug.trace_buffer overflow detected
+[2023-11-10 10:15:42] INFO: Customer ID: CUST_9876 accessing restricted area
+[2023-11-10 10:15:43] DEBUG: Signal hdl_top.reset_controller.por_reset active
+[2023-11-10 10:15:44] WARNING: Confidential_Data_Block found in memory region
+[2023-11-10 10:15:45] INFO: hdl_top.peripheral.spi.master.clock_divider configured
+[2023-11-10 10:15:46] ERROR: Authentication failed for project_beta user
+[2023-11-10 10:15:47] TRACE: hdl_top.cpu.register_file.reg_array[15] written
+[2023-11-10 10:15:48] INFO: Simulation completed for hdl_top hierarchy
