@@ -1,0 +1,13 @@
+{
+  "top_module_name": "hdl_top",
+  "masking_rules": [
+    {
+      "pattern": "project_alpha",
+      "replacement": "PROJECT_***"
+    },
+    {
+      "pattern": "\\b[A-Z]{2,}_\\d{4}\\b",
+      "replacement": "CODE_****"
+    }
+  ]
+}

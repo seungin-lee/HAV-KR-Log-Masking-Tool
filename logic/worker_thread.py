@@ -1,0 +1,367 @@
+"""
+Worker Thread for Log Masking GUI Tool
+
+This module provides asynchronous file processing capabilities using PyQt's QThread
+to maintain GUI responsiveness during large file operations.
+"""
+
+from PyQt5.QtCore import QThread, pyqtSignal, QObject
+from typing import List, Dict, Optional
+import time
+from pathlib import Path
+
+from .masking_logic import MaskingLogic
+
+
+class MaskingWorkerThread(QThread):
+    """
+    Background worker thread for processing files with masking logic
+    
+    Emits progress signals to keep the GUI updated during processing
+    """
+    
+    # Signals for communication with main thread
+    progress_updated = pyqtSignal(int, int, str)  # (current_file_index, total_files, current_file_name)
+    file_processed = pyqtSignal(str, dict)  # (file_path, processing_result)
+    task_completed = pyqtSignal(dict)  # (batch_statistics)
+    error_occurred = pyqtSignal(str)  # (error_message)
+    
+    def __init__(self, parent: QObject = None):
+        """
+        Initialize the worker thread
+        
+        Args:
+            parent: Parent QObject (typically the main window)
+        """
+        super().__init__(parent)
+        
+        # Task configuration
+        self.file_paths = []
+        self.top_module_name = ""
+        self.masking_rules = []
+        self.output_directory = None
+        self.backup_original = True
+        self.overwrite_mode = False
+        
+        # Control flags
+        self._is_running = False
+        self._should_stop = False
+    
+    def configure_task(self, file_paths: List[str], top_module_name: str, 
+                      masking_rules: List[Dict[str, str]], 
+                      output_directory: str = None, 
+                      backup_original: bool = True,
+                      overwrite_mode: bool = False) -> None:
+        """
+        Configure the masking task parameters
+        
+        Args:
+            file_paths: List of file paths to process
+            top_module_name: Top module name for hierarchy masking
+            masking_rules: List of custom masking rules
+            output_directory: Output directory (None for in-place processing)
+            backup_original: Whether to create backup files
+            overwrite_mode: Whether to overwrite existing files
+        """
+        self.file_paths = file_paths[:]  # Copy the list
+        self.top_module_name = top_module_name
+        self.masking_rules = masking_rules[:]  # Copy the list
+        self.output_directory = output_directory
+        self.backup_original = backup_original
+        self.overwrite_mode = overwrite_mode
+        self._should_stop = False
+    
+    def stop_processing(self) -> None:
+        """
+        Request the worker thread to stop processing
+        """
+        self._should_stop = True
+    
+    def is_running(self) -> bool:
+        """
+        Check if the worker is currently processing
+        
+        Returns:
+            bool: True if currently processing files
+        """
+        return self._is_running
+    
+    def run(self) -> None:
+        """
+        Main thread execution method - processes all configured files
+        """
+        if not self.file_paths:
+            self.error_occurred.emit("No files to process")
+            return
+        
+        if not self.top_module_name:
+            self.error_occurred.emit("Top module name is required")
+            return
+        
+        self._is_running = True
+        
+        try:
+            # Initialize masking logic
+            masking_logic = MaskingLogic(self.top_module_name, self.masking_rules)
+            
+            # Validate configuration
+            is_valid, errors = masking_logic.validate_configuration()
+            if not is_valid:
+                self.error_occurred.emit(f"Configuration errors: {'; '.join(errors)}")
+                return
+            
+            # Batch processing statistics
+            batch_stats = {
+                'total_files': len(self.file_paths),
+                'processed_files': 0,
+                'failed_files': 0,
+                'total_lines_processed': 0,
+                'total_lines_modified': 0,
+                'skipped_files': 0,
+                'file_results': [],
+                'errors': [],
+                'start_time': time.time(),
+                'end_time': None
+            }
+            
+            # Process each file
+            for i, file_path in enumerate(self.file_paths):
+                # Check if stop was requested
+                if self._should_stop:
+                    batch_stats['errors'].append("Processing stopped by user")
+                    break
+                
+                # Update progress
+                file_name = Path(file_path).name
+                self.progress_updated.emit(i, len(self.file_paths), file_name)
+                
+                try:
+                    # Determine output path
+                    output_path = self._determine_output_path(file_path)
+                    
+                    # Check if we should skip this file
+                    if self._should_skip_file(output_path):
+                        batch_stats['skipped_files'] += 1
+                        result = {
+                            'success': True,
+                            'skipped': True,
+                            'reason': 'Output file exists and overwrite is disabled'
+                        }
+                    else:
+                        # Process the file
+                        result = masking_logic.process_file(
+                            input_path=file_path,
+                            output_path=output_path,
+                            backup_original=self.backup_original and output_path == file_path
+                        )
+                    
+                    # Update statistics
+                    if result.get('success', False):
+                        if not result.get('skipped', False):
+                            batch_stats['processed_files'] += 1
+                            batch_stats['total_lines_processed'] += result.get('processed_lines', 0)
+                            batch_stats['total_lines_modified'] += result.get('modified_lines', 0)
+                    else:
+                        batch_stats['failed_files'] += 1
+                        batch_stats['errors'].append(f"{file_path}: {result.get('error', 'Unknown error')}")
+                    
+                    # Store detailed result
+                    batch_stats['file_results'].append({
+                        'input_file': file_path,
+                        'output_file': output_path,
+                        'result': result
+                    })
+                    
+                    # Emit file processed signal
+                    self.file_processed.emit(file_path, result)
+                    
+                except Exception as e:
+                    error_msg = f"Error processing {file_path}: {str(e)}"
+                    batch_stats['failed_files'] += 1
+                    batch_stats['errors'].append(error_msg)
+                    
+                    # Emit error for this file
+                    result = {'success': False, 'error': str(e)}
+                    self.file_processed.emit(file_path, result)
+                
+                # Small delay to prevent GUI freezing
+                self.msleep(10)
+            
+            # Final progress update
+            self.progress_updated.emit(len(self.file_paths), len(self.file_paths), "Completed")
+            
+            # Finalize statistics
+            batch_stats['end_time'] = time.time()
+            batch_stats['processing_time'] = batch_stats['end_time'] - batch_stats['start_time']
+            
+            # Emit completion signal
+            self.task_completed.emit(batch_stats)
+            
+        except Exception as e:
+            self.error_occurred.emit(f"Critical error during processing: {str(e)}")
+        
+        finally:
+            self._is_running = False
+    
+    def _determine_output_path(self, input_file_path: str) -> str:
+        """
+        Determine the output file path based on configuration
+        
+        Args:
+            input_file_path: Path to the input file
+            
+        Returns:
+            str: Output file path
+        """
+        if self.output_directory:
+            # Save to specified output directory
+            input_path = Path(input_file_path)
+            output_path = Path(self.output_directory) / input_path.name
+            return str(output_path)
+        else:
+            # Overwrite original file
+            return input_file_path
+    
+    def _should_skip_file(self, output_path: str) -> bool:
+        """
+        Check if a file should be skipped based on overwrite settings
+        
+        Args:
+            output_path: Path where the output would be written
+            
+        Returns:
+            bool: True if file should be skipped
+        """
+        if not self.overwrite_mode and self.output_directory:
+            # Check if output file already exists when not in overwrite mode
+            return Path(output_path).exists()
+        
+        return False
+
+
+class ProgressReporter(QObject):
+    """
+    Helper class for reporting progress from non-QThread contexts
+    """
+    
+    progress_updated = pyqtSignal(str, int, int)  # (message, current, total)
+    
+    def __init__(self, parent: QObject = None):
+        super().__init__(parent)
+        self.current_operation = ""
+    
+    def report_progress(self, message: str, current: int, total: int) -> None:
+        """
+        Report progress update
+        
+        Args:
+            message: Progress message
+            current: Current progress value
+            total: Total progress value
+        """
+        self.current_operation = message
+        self.progress_updated.emit(message, current, total)
+
+
+# Utility functions for thread management
+def validate_file_list(file_paths: List[str]) -> tuple[List[str], List[str]]:
+    """
+    Validate a list of file paths and return valid/invalid files
+    
+    Args:
+        file_paths: List of file paths to validate
+        
+    Returns:
+        Tuple of (valid_files, invalid_files_with_reasons)
+    """
+    valid_files = []
+    invalid_files = []
+    
+    for file_path in file_paths:
+        try:
+            path = Path(file_path)
+            
+            if not path.exists():
+                invalid_files.append(f"{file_path}: File does not exist")
+            elif not path.is_file():
+                invalid_files.append(f"{file_path}: Not a regular file")
+            elif not path.stat().st_size:
+                invalid_files.append(f"{file_path}: File is empty")
+            else:
+                # Try to read a small portion to check if it's accessible
+                try:
+                    with open(path, 'r', encoding='utf-8') as f:
+                        f.read(100)  # Read first 100 characters
+                    valid_files.append(file_path)
+                except UnicodeDecodeError:
+                    invalid_files.append(f"{file_path}: File is not UTF-8 encoded text")
+                except PermissionError:
+                    invalid_files.append(f"{file_path}: Permission denied")
+                except Exception as e:
+                    invalid_files.append(f"{file_path}: {str(e)}")
+        
+        except Exception as e:
+            invalid_files.append(f"{file_path}: {str(e)}")
+    
+    return valid_files, invalid_files
+
+
+def estimate_processing_time(file_paths: List[str]) -> Dict[str, any]:
+    """
+    Estimate processing time based on file sizes
+    
+    Args:
+        file_paths: List of file paths to analyze
+        
+    Returns:
+        Dictionary with estimation details
+    """
+    estimation = {
+        'total_files': len(file_paths),
+        'total_size_bytes': 0,
+        'estimated_time_seconds': 0,
+        'large_files': [],  # Files > 10MB
+        'processing_rate_mb_per_second': 5.0  # Estimated processing rate
+    }
+    
+    for file_path in file_paths:
+        try:
+            path = Path(file_path)
+            if path.exists():
+                size = path.stat().st_size
+                estimation['total_size_bytes'] += size
+                
+                # Flag large files (> 10MB)
+                if size > 10 * 1024 * 1024:
+                    estimation['large_files'].append({
+                        'path': file_path,
+                        'size_mb': size / (1024 * 1024)
+                    })
+        except:
+            pass  # Skip files that can't be accessed
+    
+    # Estimate processing time (very rough)
+    total_mb = estimation['total_size_bytes'] / (1024 * 1024)
+    estimation['estimated_time_seconds'] = total_mb / estimation['processing_rate_mb_per_second']
+    
+    return estimation
+
+
+# For testing purposes
+if __name__ == "__main__":
+    import sys
+    from PyQt5.QtWidgets import QApplication
+    
+    app = QApplication(sys.argv)
+    
+    # Test file validation
+    test_files = [__file__, "nonexistent.txt"]
+    valid, invalid = validate_file_list(test_files)
+    print(f"Valid files: {valid}")
+    print(f"Invalid files: {invalid}")
+    
+    # Test estimation
+    estimation = estimate_processing_time(valid)
+    print(f"Estimation: {estimation}")
+    
+    app.quit()

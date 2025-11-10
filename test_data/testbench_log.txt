@@ -1,0 +1,17 @@
+# Another sample log with different top module name
+# Testing tb_top hierarchy paths
+
+[2023-11-10 11:00:00] INFO: Testbench initialization complete
+[2023-11-10 11:00:01] DEBUG: tb_top.dut.processor.execution_unit.alu_result ready
+[2023-11-10 11:00:02] INFO: tb_top.clock_gen.main_clock frequency = 100MHz
+[2023-11-10 11:00:03] WARNING: tb_top.memory.sdram.bank0.row_address invalid
+[2023-11-10 11:00:04] ERROR: tb_top.interface.axi.write_channel.address out of bounds
+[2023-11-10 11:00:05] INFO: Proprietary algorithm PA_2024_V3 loaded
+[2023-11-10 11:00:06] DEBUG: tb_top.stimulus.pattern_generator.sequence_counter active
+[2023-11-10 11:00:07] TRACE: tb_top.monitor.checker.error_count incremented
+[2023-11-10 11:00:08] INFO: Internal project code: DIAMOND_CHIP_REV2
+[2023-11-10 11:00:09] WARNING: tb_top.dut.cache.tag_array.valid_bit cleared
+[2023-11-10 11:00:10] ERROR: Sensitive_Info_Pattern detected in output
+[2023-11-10 11:00:11] DEBUG: tb_top.scoreboard.transaction_queue.head pointer updated
+[2023-11-10 11:00:12] INFO: Customer data CUSTOMER_ALPHA processed
+[2023-11-10 11:00:13] TRACE: tb_top.coverage.functional.branch_coverage at 85%

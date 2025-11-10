@@ -1,0 +1,83 @@
+# **로그 마스킹 GUI 개발 상세 계획 및 모듈 구조 (Detailed Development Plan & Module Structure)**
+
+## **I. 모듈 아키텍처 (Module Architecture)**
+
+본 프로젝트는 유지보수성, 확장성 및 테스트 용이성을 극대화하기 위해 PyQt의 **MVC(Model-View-Controller)** 패턴을 따르는 모듈 구조를 채택합니다. 모든 파일 I/O 및 마스킹 작업은 GUI의 응답성을 유지하기 위해 **비동기 스레드**에서 처리되어야 합니다.
+
+| 파일/모듈 경로 | 역할 (Role) | 핵심 클래스/함수 (Core Components) | 상호작용 대상 (Interacts With) |
+| :---- | :---- | :---- | :---- |
+| main.py | 애플리케이션 진입점 및 초기화 | QApplication, MainWindow 인스턴스화 | gui/MainWindow.py, ConfigManager |
+| config/config\_manager.py | 설정 파일(JSON/YAML) 관리 및 저장소 | ConfigManager, RuleModel | GUI (Rules Editor), MaskingLogic |
+| logic/masking\_logic.py | 핵심 마스킹 알고리즘 구현 | MaskingLogic, mask\_hierarchy\_path(), apply\_regex\_rules() | WorkerThread |
+| logic/worker\_thread.py | 비동기 파일 처리 및 모니터링 | WorkerThread (QThread 상속), pyqtSignal | MaskingLogic, MainWindow (Signal) |
+| gui/main\_window.py | 메인 GUI 레이아웃 및 사용자 이벤트 처리 | MainWindow (QMainWindow 상속) | 모든 GUI 컴포넌트, WorkerThread |
+| gui/rules\_editor.py | 마스킹 규칙 동적 편집 화면 | RulesEditor (QWidget), RulesTableModel | ConfigManager |
+| gui/file\_selector.py | 파일/폴더 선택 및 제외 Treeview 관리 | FileTreeView (QTreeView), FileSelectionModel | MainWindow |
+
+## **II. 데이터 흐름 및 컴포넌트 상호작용 (Data Flow and Component Interaction)**
+
+### **2.1. 설정 데이터 흐름 (Configuration Flow)**
+
+1. **초기화 (Start-up):** main.py는 ConfigManager를 초기화하고, ConfigManager는 디스크의 설정 파일(config.json )을 로드하여 **Top Module Name** 및 **추가 마스킹 규칙**을 내부 메모리(RuleModel)에 캐시합니다.  
+   * 설정파일은 파일이 실행된 현재 경로에서 우선 찾으며 (.masking\_config/config.json) 해당 파일이 존재하지 않을 경우 빈 파일을 생성합니다.  
+   * 설정파일은 특정 경로에서 불러올 수 있습니다. 이때 설정파일은 .masking\_config/config.json 에 저장이 됩니다. 즉, 불러온 원본은 변경하지 않습니다.  
+1. **규칙 변경 (GUI → Config):**  
+   * 사용자가 gui/rules\_editor.py 내의 QTableView를 통해 규칙을 수정/추가/삭제합니다.  
+   * RulesTableModel은 변경 사항을 ConfigManager의 인스턴스로 즉시 전달합니다.  
+   * ConfigManager는 내부 데이터를 업데이트하고, **파일 I/O를 통해 설정 파일에 변경 사항을 즉시 반영하여 영구 보존**합니다.  
+2. **로직 전달 (Config → Logic):**  
+   * '마스킹 실행' 버튼 클릭 시, MainWindow는 WorkerThread를 시작하면서 ConfigManager로부터 **Top Module Name** 및 **최신 규칙 목록**을 인자로 전달받아 MaskingLogic에 주입합니다.
+
+### **2.2. 마스킹 실행 흐름 (Execution Flow \- 비동기)**
+
+대용량 파일 처리의 응답성 보장을 위해 PyQt의 QThread를 사용한 비동기 처리가 필수입니다.
+
+1. **트리거 (GUI):** MainWindow.py에서 사용자가 **'Start Masking'** 버튼을 클릭합니다.  
+2. **작업자 생성 (Worker Creation):** MainWindow는 WorkerThread 인스턴스를 생성하고, 마스킹 대상 파일 목록(선택된 파일만)과 규칙을 전달하여 WorkerThread.start()를 호출합니다.  
+3. **작업 실행 (Execution):** WorkerThread 내의 run() 메서드에서 파일 목록을 순회하며 MaskingLogic.process\_file() 함수를 파일별로 호출합니다.  
+4. **피드백 (Logic → GUI):**  
+   * WorkerThread는 각 파일의 처리 진행 상태(예: 처리된 파일 수, 현재 파일 이름)를 \*\*pyqtSignal\*\*을 통해 메인 스레드로 **비동기적**으로 전송합니다.  
+   * MainWindow는 이 Signal을 Slot으로 연결하여 **진행률 표시줄(Progress Bar)** 및 상태 메시지를 실시간으로 업데이트합니다.  
+5. **완료:** 모든 파일 처리가 끝나면, WorkerThread는 **task\_finished Signal**을 발생시키고, MainWindow는 작업 완료를 알리고 요약 보고서를 표시합니다.
+
+## **III. 핵심 기능 구현 상세 명세 (Detailed Implementation Specification)**
+
+### **4.3.1. 입력 파일 및 폴더 (File/Folder Selection)**
+
+파일 선택 및 제외 기능은 PyQt의 Model/View 아키텍처를 기반으로 구현하며, 사용자가 **계층 구조**로 파일을 확인하고 필요 없는 파일을 체크박스로 제외할 수 있도록 합니다.
+
+| 기능 | 구현 방법 (PyQt) | 기술적 상세 |
+| :---- | :---- | :---- |
+| **계층 구조 표시** | QTreeView 위젯 사용 및 QFileSystemModel 상속/커스텀 | FileTreeView는 사용자가 선택한 폴더의 경로를 QFileSystemModel을 통해 계층적으로 표시해야 합니다. |
+| **체크박스 구현 및 제외** | QFileSystemModel을 상속받은 FileSelectionModel 커스텀 클래스 구현 | 1\. FileSelectionModel.data() 메서드를 오버라이드하여 Qt.CheckStateRole 요청 시 체크 상태를 반환합니다. 2\. FileSelectionModel.setData() 메서드를 오버라이드하여 사용자의 클릭에 따라 상태를 변경하고, 이 상태를 \*\*내부 딕셔너리(self.\_checked\_states)\*\*에 저장합니다. |
+| **기본 상태 및 필터링** | FileSelectionModel의 초기화 및 MainWindow의 데이터 추출 로직 | 모든 파일은 기본적으로 \*\*체크된 상태(Qt.Checked)\*\*로 설정되어야 합니다. MainWindow는 'Start Masking' 시 **체크된 파일 경로**만 필터링하여 WorkerThread에 전달합니다. |
+
+### **4.3.2. 동적 마스킹 규칙 관리 (gui/rules\_editor.py & config/config\_manager.py)**
+
+규칙 관리 인터페이스는 사용자가 정규식 지식이 없더라도 쉽게 규칙을 추가하고 영구 보존할 수 있도록 설계합니다.
+
+| 기능 | 구현 방법 (PyQt) | 기술적 상세 |
+| :---- | :---- | :---- |
+| **규칙 목록 표시** | QTableView 위젯 및 QAbstractTableModel을 상속받은 RulesTableModel 사용 | 규칙 데이터(단어, 치환 내용)를 테이블 형태로 표시하며, QTableView의 delegates를 사용하여 인라인 편집(In-line Editing)을 지원합니다. |
+| **규칙 추가 ('Add')** | GUI 입력 필드(QLineEdit)의 내용을 ConfigManager로 전달 | 'Add' 버튼 클릭 시: 1\. RulesTableModel에 데이터를 추가하고 뷰를 업데이트합니다. 2\. ConfigManager.save\_rules()를 호출하여 **JSON/YAML 파일에 즉시 쓰기**를 실행합니다. |
+| **Top Module Name 설정** | MainWindow 또는 RulesEditor 내에 전용 QLineEdit 위젯 사용 | 이 값은 ConfigManager가 직접 관리하며, 규칙과 함께 설정 파일에 저장됩니다. 이 필드는 마스킹 실행 시 필수(Not Null)로 검증되어야 합니다. |
+
+### **4.3.3. SoC Hierarchy Path 마스킹 로직 (logic/masking\_logic.py)**
+
+마스킹 로직은 경로의 **Top 및 Leaf 요소를 보존**하고 **중간 요소의 개수를 유지**하는 커스텀 알고리즘을 구현합니다.
+
+| 기능 | 구현 함수 | 기술적 상세 및 알고리즘 |
+| :---- | :---- | :---- |
+| **경로 탐지 및 마스킹** | mask\_hierarchy\_path(line, top\_module\_name, delimiter='.') | 1\. **정규식 탐지:** 입력된 top\_module\_name을 사용하여 로그 라인 내에서 전체 Path를 탐지합니다. 2\. **분할:** 탐지된 경로 문자열을 경로 구분자(., /)를 기준으로 **리스트**로 분할합니다. 3\. **요소 분리:** 첫 번째 요소(Top)와 마지막 요소(Leaf)를 추출하고, 중간 요소 리스트를 식별합니다. 4\. **마스킹 처리:** 중간 요소 리스트의 길이(N)만큼 \*를 생성하여 새로운 중간 요소 리스트를 만듭니다. (e.g., \['a', 'b', 'c'\] $\\rightarrow$ \['\*', '\*', '\*'\]). 5\. **재결합:** Top, 새로운 중간 요소, Leaf를 **경로 구분자로 다시 결합**합니다. 6\. **치환:** 원본 로그 라인에서 탐지된 경로를 이 최종 마스킹 경로로 대체합니다. |
+| **일반 규칙 적용** | apply\_regex\_rules(line, rules) | ConfigManager에서 로드된 **추가 마스킹 규칙** 목록(단어/Regex 및 치환 내용)을 순회하며, 로그 라인에 대해 re.sub() 함수를 호출하여 치환을 수행합니다. 이때, **Hierarchy Path 마스킹이 일반 규칙보다 먼저 실행**되어야 충돌을 방지할 수 있습니다. |
+
+### **4.3.4. 비동기 파일 처리 (logic/worker\_thread.py)**
+
+대용량 로그 파일 처리를 위한 비동기 I/O 및 진행률 보고를 담당합니다.
+
+| 기능 | 구현 방식 | 기술적 상세 |
+| :---- | :---- | :---- |
+| **백그라운드 처리** | WorkerThread 클래스 내의 run() 메서드에 파일 처리 로직 구현 | WorkerThread의 run() 메서드 내에서 파일 목록을 순회하며 MaskingLogic.process\_file() 함수를 호출합니다. |
+| **파일 I/O 효율성** | 스트림(Stream) 기반 처리 | 파일을 한 번에 메모리에 로드하지 않고, with open(...)을 사용하여 파일을 열고 **라인별로 읽고 쓰기**를 진행합니다. 마스킹된 내용은 **임시 파일**에 씁니다. 처리가 완료된 후, 출력 옵션(3.5)에 따라 임시 파일을 최종 출력 파일로 이동(Rename)하거나 원본을 덮어씁니다. |
+| **진행률 보고** | pyqtSignal 사용 | WorkerThread 클래스 내부에 progress\_signal \= pyqtSignal(int, str) 등을 정의하고, 파일 하나를 처리할 때마다 이 시그널을 emit하여 메인 스레드의 Progress Bar를 업데이트합니다. |
+

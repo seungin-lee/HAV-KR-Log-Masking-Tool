@@ -1,0 +1,646 @@
+"""
+Main Window for Log Masking GUI Tool
+
+This module provides the main application window that integrates all components:
+- File selection interface
+- Rules editor
+- Progress monitoring
+- Processing control
+"""
+
+from PyQt5.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
+                            QSplitter, QPushButton, QProgressBar, QLabel, 
+                            QStatusBar, QMenuBar, QAction, QMessageBox, 
+                            QFileDialog, QTextEdit, QTabWidget, QGroupBox,
+                            QCheckBox, QSpinBox, QFrame)
+from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QThread
+from PyQt5.QtGui import QIcon, QFont, QPixmap
+import os
+import sys
+from pathlib import Path
+from typing import List, Dict, Optional
+import time
+
+# Import our custom modules
+from config.config_manager import ConfigManager
+from logic.masking_logic import MaskingLogic
+from logic.worker_thread import MaskingWorkerThread, validate_file_list, estimate_processing_time
+from .file_selector import FileSelector
+from .rules_editor import RulesEditor
+
+
+class ProcessingControlWidget(QWidget):
+    """
+    Widget for controlling masking process execution and monitoring progress
+    """
+    
+    # Signals
+    start_processing = pyqtSignal()
+    stop_processing = pyqtSignal()
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._setup_ui()
+        self._is_processing = False
+    
+    def _setup_ui(self):
+        """Set up the processing control interface"""
+        layout = QVBoxLayout(self)
+        
+        # Control buttons
+        button_layout = QHBoxLayout()
+        
+        self.start_btn = QPushButton("Start Masking")
+        self.start_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #4CAF50;
+                color: white;
+                border: none;
+                padding: 10px 20px;
+                font-size: 14px;
+                font-weight: bold;
+                border-radius: 5px;
+            }
+            QPushButton:hover {
+                background-color: #45a049;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+            }
+        """)
+        
+        self.stop_btn = QPushButton("Stop Processing")
+        self.stop_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #f44336;
+                color: white;
+                border: none;
+                padding: 10px 20px;
+                font-size: 14px;
+                font-weight: bold;
+                border-radius: 5px;
+            }
+            QPushButton:hover {
+                background-color: #da190b;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+            }
+        """)
+        self.stop_btn.setEnabled(False)
+        
+        button_layout.addWidget(self.start_btn)
+        button_layout.addWidget(self.stop_btn)
+        button_layout.addStretch()
+        
+        layout.addLayout(button_layout)
+        
+        # Options section
+        options_group = QGroupBox("Output Options")
+        options_layout = QVBoxLayout(options_group)
+        
+        self.backup_checkbox = QCheckBox("Create backup of original files")
+        self.backup_checkbox.setChecked(True)
+        options_layout.addWidget(self.backup_checkbox)
+        
+        self.overwrite_checkbox = QCheckBox("Overwrite existing output files")
+        self.overwrite_checkbox.setChecked(False)
+        options_layout.addWidget(self.overwrite_checkbox)
+        
+        # Output directory selection
+        output_layout = QHBoxLayout()
+        self.output_dir_checkbox = QCheckBox("Save to specific directory:")
+        self.output_dir_label = QLabel("(Not selected)")
+        self.output_dir_label.setStyleSheet("color: gray; font-style: italic;")
+        self.browse_output_btn = QPushButton("Browse...")
+        self.browse_output_btn.setEnabled(False)
+        
+        output_layout.addWidget(self.output_dir_checkbox)
+        output_layout.addWidget(self.output_dir_label)
+        output_layout.addWidget(self.browse_output_btn)
+        output_layout.addStretch()
+        
+        options_layout.addLayout(output_layout)
+        layout.addWidget(options_group)
+        
+        # Progress section
+        progress_group = QGroupBox("Processing Progress")
+        progress_layout = QVBoxLayout(progress_group)
+        
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setVisible(False)
+        progress_layout.addWidget(self.progress_bar)
+        
+        self.progress_label = QLabel("Ready to start processing...")
+        progress_layout.addWidget(self.progress_label)
+        
+        self.file_counter_label = QLabel("")
+        progress_layout.addWidget(self.file_counter_label)
+        
+        layout.addWidget(progress_group)
+        
+        # Connect signals
+        self.start_btn.clicked.connect(self.start_processing.emit)
+        self.stop_btn.clicked.connect(self.stop_processing.emit)
+        self.output_dir_checkbox.toggled.connect(self.browse_output_btn.setEnabled)
+        self.browse_output_btn.clicked.connect(self._browse_output_directory)
+        
+        self.output_directory = None
+    
+    def _browse_output_directory(self):
+        """Browse for output directory"""
+        directory = QFileDialog.getExistingDirectory(
+            self, 
+            "Select Output Directory", 
+            "", 
+            QFileDialog.ShowDirsOnly
+        )
+        
+        if directory:
+            self.output_directory = directory
+            self.output_dir_label.setText(directory)
+            self.output_dir_label.setStyleSheet("color: black;")
+        else:
+            self.output_directory = None
+            self.output_dir_label.setText("(Not selected)")
+            self.output_dir_label.setStyleSheet("color: gray; font-style: italic;")
+    
+    def set_processing_state(self, is_processing: bool):
+        """Update UI based on processing state"""
+        self._is_processing = is_processing
+        self.start_btn.setEnabled(not is_processing)
+        self.stop_btn.setEnabled(is_processing)
+        
+        if is_processing:
+            self.progress_bar.setVisible(True)
+            self.progress_label.setText("Processing...")
+        else:
+            self.progress_bar.setVisible(False)
+            self.progress_label.setText("Ready to start processing...")
+            self.file_counter_label.setText("")
+    
+    def update_progress(self, current: int, total: int, current_file: str = ""):
+        """Update progress information"""
+        if total > 0:
+            progress_percent = int((current / total) * 100)
+            self.progress_bar.setValue(progress_percent)
+            
+            if current_file:
+                self.progress_label.setText(f"Processing: {current_file}")
+            
+            self.file_counter_label.setText(f"Files: {current}/{total}")
+    
+    def get_output_options(self) -> Dict[str, any]:
+        """Get current output options"""
+        return {
+            'backup_original': self.backup_checkbox.isChecked(),
+            'overwrite_existing': self.overwrite_checkbox.isChecked(),
+            'output_directory': self.output_directory if self.output_dir_checkbox.isChecked() else None
+        }
+
+
+class ResultsWidget(QWidget):
+    """
+    Widget for displaying processing results and summary
+    """
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._setup_ui()
+    
+    def _setup_ui(self):
+        """Set up the results interface"""
+        layout = QVBoxLayout(self)
+        
+        # Results text area
+        self.results_text = QTextEdit()
+        self.results_text.setReadOnly(True)
+        self.results_text.setFont(QFont("Consolas", 9))
+        layout.addWidget(self.results_text)
+        
+        # Clear button
+        button_layout = QHBoxLayout()
+        self.clear_btn = QPushButton("Clear Results")
+        button_layout.addWidget(self.clear_btn)
+        button_layout.addStretch()
+        layout.addLayout(button_layout)
+        
+        self.clear_btn.clicked.connect(self.results_text.clear)
+    
+    def add_result(self, message: str):
+        """Add a result message"""
+        timestamp = time.strftime("%H:%M:%S")
+        self.results_text.append(f"[{timestamp}] {message}")
+        
+        # Auto-scroll to bottom
+        scrollbar = self.results_text.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
+    
+    def show_summary(self, statistics: Dict[str, any]):
+        """Show processing summary"""
+        self.add_result("=" * 60)
+        self.add_result("PROCESSING SUMMARY")
+        self.add_result("=" * 60)
+        
+        self.add_result(f"Total files: {statistics.get('total_files', 0)}")
+        self.add_result(f"Successfully processed: {statistics.get('processed_files', 0)}")
+        self.add_result(f"Failed: {statistics.get('failed_files', 0)}")
+        self.add_result(f"Skipped: {statistics.get('skipped_files', 0)}")
+        self.add_result(f"Total lines processed: {statistics.get('total_lines_processed', 0)}")
+        self.add_result(f"Total lines modified: {statistics.get('total_lines_modified', 0)}")
+        
+        processing_time = statistics.get('processing_time', 0)
+        self.add_result(f"Processing time: {processing_time:.2f} seconds")
+        
+        if statistics.get('errors'):
+            self.add_result("\nErrors:")
+            for error in statistics['errors']:
+                self.add_result(f"  • {error}")
+
+
+class MainWindow(QMainWindow):
+    """
+    Main application window integrating all components
+    """
+    
+    def __init__(self):
+        super().__init__()
+        
+        # Initialize components
+        self.config_manager = ConfigManager()
+        self.worker_thread = MaskingWorkerThread()
+        self.masking_logic = None
+        
+        self._setup_ui()
+        self._setup_menu()
+        self._connect_signals()
+        self._load_initial_config()
+        
+        # Set window properties
+        self.setWindowTitle("Log Masking Tool")
+        self.setMinimumSize(1000, 700)
+        self.resize(1200, 800)
+    
+    def _setup_ui(self):
+        """Set up the main user interface"""
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        
+        # Main layout
+        main_layout = QHBoxLayout(central_widget)
+        
+        # Create main splitter
+        main_splitter = QSplitter(Qt.Horizontal)
+        main_layout.addWidget(main_splitter)
+        
+        # Left panel (file selection and rules)
+        left_panel = self._create_left_panel()
+        main_splitter.addWidget(left_panel)
+        
+        # Right panel (processing control and results)
+        right_panel = self._create_right_panel()
+        main_splitter.addWidget(right_panel)
+        
+        # Set splitter proportions
+        main_splitter.setSizes([600, 600])
+        
+        # Status bar
+        self.status_bar = QStatusBar()
+        self.setStatusBar(self.status_bar)
+        self.status_bar.showMessage("Ready")
+    
+    def _create_left_panel(self) -> QWidget:
+        """Create left panel with file selection and rules"""
+        splitter = QSplitter(Qt.Vertical)
+        
+        # File selector
+        self.file_selector = FileSelector()
+        splitter.addWidget(self.file_selector)
+        
+        # Rules editor
+        self.rules_editor = RulesEditor()
+        splitter.addWidget(self.rules_editor)
+        
+        # Set initial sizes
+        splitter.setSizes([300, 400])
+        
+        return splitter
+    
+    def _create_right_panel(self) -> QWidget:
+        """Create right panel with processing control and results"""
+        splitter = QSplitter(Qt.Vertical)
+        
+        # Processing control
+        self.processing_control = ProcessingControlWidget()
+        splitter.addWidget(self.processing_control)
+        
+        # Results display
+        self.results_widget = ResultsWidget()
+        splitter.addWidget(self.results_widget)
+        
+        # Set initial sizes
+        splitter.setSizes([300, 400])
+        
+        return splitter
+    
+    def _setup_menu(self):
+        """Set up the application menu bar"""
+        menubar = self.menuBar()
+        
+        # File menu
+        file_menu = menubar.addMenu('File')
+        
+        # Load config action
+        load_config_action = QAction('Load Configuration...', self)
+        load_config_action.setShortcut('Ctrl+O')
+        load_config_action.triggered.connect(self._load_config_file)
+        file_menu.addAction(load_config_action)
+        
+        # Save config action
+        save_config_action = QAction('Save Configuration...', self)
+        save_config_action.setShortcut('Ctrl+S')
+        save_config_action.triggered.connect(self._save_config_file)
+        file_menu.addAction(save_config_action)
+        
+        file_menu.addSeparator()
+        
+        # Exit action
+        exit_action = QAction('Exit', self)
+        exit_action.setShortcut('Ctrl+Q')
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+        
+        # Help menu
+        help_menu = menubar.addMenu('Help')
+        
+        # About action
+        about_action = QAction('About', self)
+        about_action.triggered.connect(self._show_about)
+        help_menu.addAction(about_action)
+    
+    def _connect_signals(self):
+        """Connect all widget signals"""
+        # File selection changes
+        self.file_selector.selection_changed.connect(self._on_file_selection_changed)
+        
+        # Rules editor changes
+        self.rules_editor.rules_updated.connect(self._on_rules_updated)
+        self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
+        self.rules_editor.preview_requested.connect(self._update_preview)
+        
+        # Processing control
+        self.processing_control.start_processing.connect(self._start_processing)
+        self.processing_control.stop_processing.connect(self._stop_processing)
+        
+        # Worker thread signals
+        self.worker_thread.progress_updated.connect(self._on_progress_updated)
+        self.worker_thread.file_processed.connect(self._on_file_processed)
+        self.worker_thread.task_completed.connect(self._on_task_completed)
+        self.worker_thread.error_occurred.connect(self._on_error_occurred)
+    
+    def _load_initial_config(self):
+        """Load initial configuration from config manager"""
+        # Temporarily disconnect signals to avoid excessive saves during initialization
+        self.rules_editor.top_module_changed.disconnect()
+        self.rules_editor.rules_updated.disconnect()
+        
+        try:
+            # Load top module name
+            self.rules_editor.set_top_module_name(self.config_manager.top_module_name)
+            
+            # Load masking rules
+            self.rules_editor.set_rules(self.config_manager.get_masking_rules())
+        finally:
+            # Reconnect signals
+            self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
+            self.rules_editor.rules_updated.connect(self._on_rules_updated)
+    
+    def _on_file_selection_changed(self, selected_files: List[str]):
+        """Handle file selection changes"""
+        count = len(selected_files)
+        if count == 0:
+            self.status_bar.showMessage("No files selected")
+        elif count == 1:
+            self.status_bar.showMessage("1 file selected")
+        else:
+            self.status_bar.showMessage(f"{count} files selected")
+    
+    def _on_rules_updated(self, rules: List[Dict[str, str]]):
+        """Handle rules updates"""
+        # Update config manager
+        self.config_manager.clear_masking_rules()
+        for rule in rules:
+            if rule.get('pattern') and rule.get('replacement'):
+                self.config_manager.add_masking_rule(rule['pattern'], rule['replacement'])
+    
+    def _on_top_module_changed(self, top_module_name: str):
+        """Handle top module name changes"""
+        self.config_manager.top_module_name = top_module_name
+    
+    def _update_preview(self, top_module: str, sample_text: str, rules: List[Dict[str, str]]):
+        """Update masking preview"""
+        if not top_module or not sample_text:
+            return
+        
+        try:
+            # Create temporary masking logic for preview
+            masking_logic = MaskingLogic(top_module, rules)
+            original_lines, masked_lines = masking_logic.get_preview(sample_text, max_lines=10)
+            
+            # Update preview in rules editor
+            original_text = '\n'.join(original_lines)
+            masked_text = '\n'.join(masked_lines)
+            self.rules_editor.preview_widget.set_preview_text(original_text, masked_text)
+            
+        except Exception as e:
+            self.results_widget.add_result(f"Preview error: {str(e)}")
+    
+    def _start_processing(self):
+        """Start the masking process"""
+        # Validate configuration
+        is_valid, errors = self.rules_editor.validate_configuration()
+        if not is_valid:
+            QMessageBox.warning(self, "Configuration Error", 
+                              "Please fix the following errors:\n\n" + "\n".join(errors))
+            return
+        
+        # Get selected files
+        selected_files = self.file_selector.get_selected_files()
+        if not selected_files:
+            QMessageBox.information(self, "No Files", "Please select files to process.")
+            return
+        
+        # Validate selected files
+        valid_files, invalid_files = validate_file_list(selected_files)
+        if invalid_files:
+            message = "The following files are invalid:\n\n" + "\n".join(invalid_files)
+            if valid_files:
+                message += f"\n\nContinue with {len(valid_files)} valid files?"
+                reply = QMessageBox.question(self, "Invalid Files", message, 
+                                           QMessageBox.Yes | QMessageBox.No)
+                if reply != QMessageBox.Yes:
+                    return
+                selected_files = valid_files
+            else:
+                QMessageBox.warning(self, "Invalid Files", message)
+                return
+        
+        # Get output options
+        output_options = self.processing_control.get_output_options()
+        
+        # Show processing estimation
+        estimation = estimate_processing_time(selected_files)
+        estimated_time = estimation['estimated_time_seconds']
+        message = f"Ready to process {len(selected_files)} files.\n"
+        message += f"Estimated processing time: {estimated_time:.1f} seconds\n"
+        if estimation['large_files']:
+            message += f"Warning: {len(estimation['large_files'])} large files detected.\n"
+        message += "\nProceed with processing?"
+        
+        reply = QMessageBox.question(self, "Start Processing", message, 
+                                   QMessageBox.Yes | QMessageBox.No)
+        if reply != QMessageBox.Yes:
+            return
+        
+        # Configure worker thread
+        self.worker_thread.configure_task(
+            file_paths=selected_files,
+            top_module_name=self.rules_editor.get_top_module_name(),
+            masking_rules=self.rules_editor.get_rules(),
+            output_directory=output_options.get('output_directory'),
+            backup_original=output_options.get('backup_original', True),
+            overwrite_mode=output_options.get('overwrite_existing', False)
+        )
+        
+        # Update UI state
+        self.processing_control.set_processing_state(True)
+        self.results_widget.add_result(f"Starting processing of {len(selected_files)} files...")
+        
+        # Start processing
+        self.worker_thread.start()
+    
+    def _stop_processing(self):
+        """Stop the masking process"""
+        if self.worker_thread.isRunning():
+            self.worker_thread.stop_processing()
+            self.results_widget.add_result("Stopping processing...")
+    
+    def _on_progress_updated(self, current: int, total: int, current_file: str):
+        """Handle progress updates"""
+        self.processing_control.update_progress(current, total, current_file)
+    
+    def _on_file_processed(self, file_path: str, result: Dict[str, any]):
+        """Handle individual file processing completion"""
+        if result.get('success'):
+            if result.get('skipped'):
+                self.results_widget.add_result(f"Skipped: {file_path} - {result.get('reason', 'Unknown')}")
+            else:
+                lines_modified = result.get('modified_lines', 0)
+                self.results_widget.add_result(f"Processed: {file_path} ({lines_modified} lines modified)")
+        else:
+            error = result.get('error', 'Unknown error')
+            self.results_widget.add_result(f"Failed: {file_path} - {error}")
+    
+    def _on_task_completed(self, statistics: Dict[str, any]):
+        """Handle task completion"""
+        self.processing_control.set_processing_state(False)
+        self.results_widget.show_summary(statistics)
+        
+        # Show completion message
+        processed = statistics.get('processed_files', 0)
+        failed = statistics.get('failed_files', 0)
+        
+        if failed == 0:
+            QMessageBox.information(self, "Processing Complete", 
+                                  f"Successfully processed {processed} files.")
+        else:
+            QMessageBox.warning(self, "Processing Complete", 
+                              f"Processed {processed} files with {failed} failures.\n"
+                              "Check results for details.")
+    
+    def _on_error_occurred(self, error_message: str):
+        """Handle processing errors"""
+        self.processing_control.set_processing_state(False)
+        self.results_widget.add_result(f"Error: {error_message}")
+        QMessageBox.critical(self, "Processing Error", error_message)
+    
+    def _load_config_file(self):
+        """Load configuration from file"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, 
+            "Load Configuration", 
+            "", 
+            "JSON files (*.json);;YAML files (*.yaml *.yml);;All files (*.*)"
+        )
+        
+        if file_path:
+            if self.config_manager.load_config_from_file(file_path):
+                # Reload UI with new config
+                self._load_initial_config()
+                QMessageBox.information(self, "Configuration Loaded", 
+                                      f"Configuration loaded from {file_path}")
+            else:
+                QMessageBox.warning(self, "Load Error", 
+                                  f"Failed to load configuration from {file_path}")
+    
+    def _save_config_file(self):
+        """Save configuration to file"""
+        file_path, selected_filter = QFileDialog.getSaveFileName(
+            self, 
+            "Save Configuration", 
+            "masking_config.json", 
+            "JSON files (*.json);;YAML files (*.yaml)"
+        )
+        
+        if file_path:
+            # Determine format from filter
+            format_type = 'yaml' if 'yaml' in selected_filter.lower() else 'json'
+            
+            if self.config_manager.export_config(file_path, format_type):
+                QMessageBox.information(self, "Configuration Saved", 
+                                      f"Configuration saved to {file_path}")
+            else:
+                QMessageBox.warning(self, "Save Error", 
+                                  f"Failed to save configuration to {file_path}")
+    
+    def _show_about(self):
+        """Show about dialog"""
+        QMessageBox.about(self, "About Log Masking Tool", 
+                         "Log Masking Tool v1.0\n\n"
+                         "A GUI tool for automatically masking sensitive information "
+                         "in log files, with special support for SoC hierarchy paths.\n\n"
+                         "Built with PyQt5 and Python.")
+    
+    def closeEvent(self, event):
+        """Handle application close event"""
+        if self.worker_thread.isRunning():
+            reply = QMessageBox.question(self, "Exit Application", 
+                                       "Processing is currently running. Stop and exit?",
+                                       QMessageBox.Yes | QMessageBox.No)
+            if reply == QMessageBox.Yes:
+                self.worker_thread.stop_processing()
+                self.worker_thread.wait()  # Wait for thread to finish
+            else:
+                event.ignore()
+                return
+        
+        event.accept()
+
+
+# For testing purposes
+if __name__ == "__main__":
+    import sys
+    from PyQt5.QtWidgets import QApplication
+    
+    app = QApplication(sys.argv)
+    
+    # Set application properties
+    app.setApplicationName("Log Masking Tool")
+    app.setApplicationVersion("1.0")
+    app.setOrganizationName("YourCompany")
+    
+    # Create and show main window
+    window = MainWindow()
+    window.show()
+    
+    sys.exit(app.exec_())
