@@ -44,6 +44,9 @@ pip install -r requirements.txt
 
 # Or install manually
 pip install PyQt5 PyYAML
+
+# For building executable (development only)
+pip install pyinstaller
 ```
 
 ### Virtual Environment (Recommended)
@@ -78,6 +81,68 @@ python main.py --info
 
 # Show help
 python main.py --help
+```
+
+## Building Executable
+
+### For Distribution
+
+To create a standalone executable for distribution:
+
+```bash
+# Install PyInstaller
+pip install pyinstaller
+
+# Build single executable file
+pyinstaller --onefile --windowed --name "HAV-KR-Log-Masking-Tool" main.py
+
+# Build with custom icon (if you have one)
+pyinstaller --onefile --windowed --icon=icon.ico --name "HAV-KR-Log-Masking-Tool" main.py
+
+# Include data files (splash image, etc.)
+pyinstaller --onefile --windowed --add-data "gui/splash.jpg;gui/" --name "HAV-KR-Log-Masking-Tool" main.py
+```
+
+### Build Options Explained
+
+- `--onefile`: Creates single executable file
+- `--windowed`: No console window (GUI only)  
+- `--name`: Custom executable name
+- `--icon`: Custom icon file (.ico on Windows)
+- `--add-data`: Include additional files (format: "source;destination")
+
+### Platform-specific Builds
+
+**Windows:**
+```bash
+pyinstaller --onefile --windowed --add-data "gui/splash.jpg;gui/" --name "HAV-KR-Log-Masking-Tool" main.py
+```
+
+**Linux/macOS:**
+```bash
+pyinstaller --onefile --windowed --add-data "gui/splash.jpg:gui/" --name "HAV-KR-Log-Masking-Tool" main.py
+```
+
+The executable will be created in the `dist/` directory.
+
+### Distribution Package
+
+For complete distribution package:
+
+```bash
+# Create distribution directory
+mkdir -p dist/HAV-KR-Log-Masking-Tool
+
+# Build executable
+pyinstaller --onefile --windowed --add-data "gui/splash.jpg;gui/" --name "HAV-KR-Log-Masking-Tool" main.py
+
+# Copy additional files
+cp README.md dist/HAV-KR-Log-Masking-Tool/
+cp -r test_data/ dist/HAV-KR-Log-Masking-Tool/ 2>/dev/null || :
+
+# Create archive
+cd dist
+zip -r HAV-KR-Log-Masking-Tool.zip HAV-KR-Log-Masking-Tool/
 ```
 
 ### Basic Workflow

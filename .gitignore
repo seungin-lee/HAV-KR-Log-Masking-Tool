@@ -2,3 +2,6 @@ __pycache__
 .venv
 __init__.py
 output_masking
+build/
+dist/
+*.spec
