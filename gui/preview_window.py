@@ -50,9 +50,13 @@ class DiffTextEdit(QTextEdit):
         
         self.line_number_area = LineNumberArea(self)
         
+        # Disable word wrapping to prevent line number confusion
+        self.setLineWrapMode(QTextEdit.NoWrap)
+        
         # Connect signals
         self.document().blockCountChanged.connect(self.updateLineNumberAreaWidth)
         self.verticalScrollBar().valueChanged.connect(self.updateLineNumberArea)
+        self.textChanged.connect(self.updateLineNumberArea)
         
         self.updateLineNumberAreaWidth(0)
         
@@ -103,32 +107,46 @@ class DiffTextEdit(QTextEdit):
         )
     
     def lineNumberAreaPaintEvent(self, event):
-        """Paint line numbers"""
+        """Paint line numbers based on logical text blocks (not visual lines)"""
         painter = QPainter(self.line_number_area)
         painter.fillRect(event.rect(), self.colors['normal'])
-        
-        block = self.document().firstBlock()
-        block_number = 0
-        
-        y = 0
-        line_height = self.fontMetrics().height()
         
         # Set text color for line numbers
         painter.setPen(self.colors['line_number'])
         
+        # Get document and calculate visible area
+        doc = self.document()
+        block = doc.firstBlock()
+        block_number = 0
+        
+        # Get viewport rectangle and scroll offset
+        viewport_offset = self.viewport().geometry().top() - self.verticalScrollBar().value()
+        line_height = self.fontMetrics().height()
+        
+        # Calculate which blocks are visible
+        y_offset = 0
+        
         while block.isValid():
-            if y >= event.rect().top() - line_height and y <= event.rect().bottom() + line_height:
+            # Calculate the y position of this block
+            block_top = y_offset - self.verticalScrollBar().value()
+            
+            # Only paint if block is in visible area
+            if (block_top + line_height >= event.rect().top() and 
+                block_top <= event.rect().bottom()):
+                
                 number = str(block_number + 1)
-                painter.drawText(0, y, 
+                painter.drawText(0, block_top, 
                                self.line_number_area.width() - 3, 
                                line_height,
                                Qt.AlignRight, number)
             
+            # Move to next block
             block = block.next()
             block_number += 1
-            y += line_height
+            y_offset += line_height
             
-            if y > event.rect().bottom():
+            # Stop if we're past the visible area
+            if block_top > event.rect().bottom():
                 break
     
     def set_diff_content(self, lines: List[str], line_types: List[str]):
