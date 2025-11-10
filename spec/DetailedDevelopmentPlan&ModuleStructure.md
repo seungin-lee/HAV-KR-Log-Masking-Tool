@@ -14,6 +14,7 @@
 | gui/main\_window.py | 메인 GUI 레이아웃 및 사용자 이벤트 처리 | MainWindow (QMainWindow 상속) | 모든 GUI 컴포넌트, WorkerThread |
 | gui/rules\_editor.py | 마스킹 규칙 동적 편집 화면 | RulesEditor (QWidget), RulesTableModel | ConfigManager |
 | gui/file\_selector.py | 파일/폴더 선택 및 제외 Treeview 관리 | FileTreeView (QTreeView), FileSelectionModel | MainWindow |
+| gui/preview\_window.py | 마스킹 미리보기 및 비교 인터페이스 | PreviewWindow (QDialog), FileComparisonWidget | MainWindow, MaskingLogic |
 
 ## **II. 데이터 흐름 및 컴포넌트 상호작용 (Data Flow and Component Interaction)**
 
@@ -64,7 +65,21 @@
 | **기본 출력 디렉터리** | ./output\_masking 자동 생성 | 사용자가 출력 디렉터리를 지정하지 않으면 현재 경로에 output\_masking 폴더 자동 생성 |
 | **충돌 처리만 사용자 확인** | 파일 존재 시에만 다이얼로그 표시 | 출력 파일이 이미 존재할 때만 덮어쓰기/건너뛰기 확인. 다른 모든 동작은 자동화 |
 
-### **4.3.3. 동적 마스킹 규칙 관리 (gui/rules\_editor.py & config/config\_manager.py)**
+### **4.3.3. 마스킹 미리보기 시스템 (gui/preview\_window.py)**
+
+실시간 마스킹 결과 미리보기를 위한 별도 창과 비교 뷰어를 구현합니다.
+
+| 기능 | 구현 방법 (PyQt) | 기술적 상세 |
+| :---- | :---- | :---- |
+| **독립 미리보기 창** | QDialog 또는 QMainWindow를 상속받은 PreviewWindow 클래스 | 메인 창에서 'Preview' 버튼 클릭 시 새로운 독립 창 생성. 모달 또는 비모달 선택 가능하며, 창 크기 조절 및 위치 저장 지원 |
+| **파일 선택 인터페이스** | QComboBox + QFileDialog 조합 | 1\. 메인 창에서 선택된 파일 목록을 QComboBox에 표시 2\. 'Browse' 버튼으로 추가 파일 선택 가능 3\. 선택된 파일 경로 표시 및 유효성 검증 |
+| **좌우 분할 비교 뷰** | QSplitter + 2개의 QTextEdit 위젯 | 1\. QSplitter로 좌우 패널 분할 (비율 조절 가능) 2\. 좌측: 원본 파일 내용 (읽기 전용) 3\. 우측: 마스킹 적용 후 내용 (읽기 전용) |
+| **라인 번호 표시** | 커스텀 LineNumberArea 위젯 구현 | 1\. QTextEdit의 paintEvent를 오버라이드하여 라인 번호 영역 추가 2\. 폰트 크기에 맞는 라인 번호 너비 자동 계산 3\. 스크롤과 연동된 라인 번호 업데이트 |
+| **변경 라인 하이라이팅** | QTextCharFormat + QSyntaxHighlighter 활용 | 1\. 마스킹된 라인은 배경색 변경 (예: 연한 노란색) 2\. 변경된 텍스트는 굵은 글씨 또는 다른 색상으로 표시 3\. 실시간 하이라이팅 업데이트 |
+| **동기화 스크롤** | QScrollBar 시그널 연결 | 1\. 좌우 QTextEdit의 수직 스크롤바를 서로 연결 2\. 한쪽 스크롤 시 다른 쪽도 동일 위치로 이동 3\. 마우스 휠 및 키보드 스크롤 모두 동기화 |
+| **실시간 규칙 반영** | MainWindow와의 데이터 공유 | 1\. ConfigManager 인스턴스 공유로 최신 규칙 반영 2\. 'Preview Update' 버튼 클릭 시 MaskingLogic.get\_preview() 호출 3\. 규칙 변경 시 자동 알림 및 재적용 옵션 제공 |
+
+### **4.3.4. 동적 마스킹 규칙 관리 (gui/rules\_editor.py & config/config\_manager.py)**
 
 규칙 관리 인터페이스는 사용자가 정규식 지식이 없더라도 쉽게 규칙을 추가하고 영구 보존할 수 있도록 설계합니다.
 
@@ -74,7 +89,7 @@
 | **규칙 추가 ('Add')** | GUI 입력 필드(QLineEdit)의 내용을 ConfigManager로 전달 | 'Add' 버튼 클릭 시: 1\. RulesTableModel에 데이터를 추가하고 뷰를 업데이트합니다. 2\. ConfigManager.save\_rules()를 호출하여 **JSON/YAML 파일에 즉시 쓰기**를 실행합니다. |
 | **Top Module Name 설정** | MainWindow 또는 RulesEditor 내에 전용 QLineEdit 위젯 사용 | 이 값은 ConfigManager가 직접 관리하며, 규칙과 함께 설정 파일에 저장됩니다. 이 필드는 마스킹 실행 시 필수(Not Null)로 검증되어야 합니다. |
 
-### **4.3.4. SoC Hierarchy Path 마스킹 로직 (logic/masking\_logic.py)**
+### **4.3.5. SoC Hierarchy Path 마스킹 로직 (logic/masking\_logic.py)**
 
 마스킹 로직은 경로의 **Top 및 Leaf 요소를 보존**하고 **중간 요소의 개수를 유지**하는 커스텀 알고리즘을 구현합니다.
 
@@ -83,7 +98,7 @@
 | **경로 탐지 및 마스킹** | mask\_hierarchy\_path(line, top\_module\_name, delimiter='.') | 1\. **정규식 탐지:** 입력된 top\_module\_name을 사용하여 로그 라인 내에서 전체 Path를 탐지합니다. 2\. **분할:** 탐지된 경로 문자열을 경로 구분자(., /)를 기준으로 **리스트**로 분할합니다. 3\. **요소 분리:** 첫 번째 요소(Top)와 마지막 요소(Leaf)를 추출하고, 중간 요소 리스트를 식별합니다. 4\. **마스킹 처리:** 중간 요소 리스트의 길이(N)만큼 \*를 생성하여 새로운 중간 요소 리스트를 만듭니다. (e.g., \['a', 'b', 'c'\] $\\rightarrow$ \['\*', '\*', '\*'\]). 5\. **재결합:** Top, 새로운 중간 요소, Leaf를 **경로 구분자로 다시 결합**합니다. 6\. **치환:** 원본 로그 라인에서 탐지된 경로를 이 최종 마스킹 경로로 대체합니다. |
 | **일반 규칙 적용** | apply\_regex\_rules(line, rules) | ConfigManager에서 로드된 **추가 마스킹 규칙** 목록(단어/Regex 및 치환 내용)을 순회하며, 로그 라인에 대해 re.sub() 함수를 호출하여 치환을 수행합니다. 이때, **Hierarchy Path 마스킹이 일반 규칙보다 먼저 실행**되어야 충돌을 방지할 수 있습니다. |
 
-### **4.3.5. 출력 파일 계층 구조 보존 및 안전한 저장 (logic/file\_structure\_manager.py)**
+### **4.3.6. 출력 파일 계층 구조 보존 및 안전한 저장 (logic/file\_structure\_manager.py)**
 
 원본 파일 보호 및 계층 구조 보존을 위한 안전한 출력 관리 기능을 담당합니다.
 
@@ -97,7 +112,7 @@
 | **안전한 파일 쓰기** | safe\_write\_file(content: str, output\_path: str, overwrite: bool) -> bool | 1\. 원본 파일 변경 방지를 위한 안전장치 2\. overwrite 플래그에 따른 파일 덮어쓰기 처리 3\. 임시 파일 사용 후 원자적 이동(atomic move) |
 
 
-### **4.3.6. 비동기 파일 처리 (logic/worker\_thread.py)**
+### **4.3.7. 비동기 파일 처리 (logic/worker\_thread.py)**
 
 대용량 로그 파일 처리를 위한 비동기 I/O 및 안전한 출력 관리를 담당합니다.
 
