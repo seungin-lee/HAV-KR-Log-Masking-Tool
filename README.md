@@ -16,9 +16,14 @@ A PyQt5-based GUI application for automatically masking sensitive information in
 - **Backup Options**: Automatic backup of original files
 
 ### Advanced Features
-- **Configuration Management**: Save/load masking configurations (JSON/YAML)
-- **Preview Mode**: Preview masking results before processing
-- **Flexible Output**: Save to new files or overwrite originals
+- **Configuration Management**: Save/load masking configurations with explicit save control
+  - Manual save: Changes are stored in memory until "Save Configuration" is clicked
+  - Load external configs: Import JSON/YAML files without modifying originals
+- **Preview Window**: Separate window for side-by-side before/after comparison
+  - File-based preview with line numbers
+  - Real-time rule application
+  - Synchronized scrolling between original and masked content
+- **Safe Output Management**: Always preserves original files with separate output directory
 - **Cross-platform**: Works on Windows, macOS, and Linux
 
 ## Installation
@@ -80,27 +85,34 @@ python main.py --help
 1. **Configure Masking Rules**
    - Set the top module name (e.g., `hdl_top`, `tb_top`)
    - Add custom masking patterns and replacements
-   - Use the preview feature to test your rules
+   - **Important**: Changes are stored in memory only until you click "💾 Save Configuration"
 
-2. **Select Files**
+2. **Save/Load Configuration**
+   - **Save**: Click "Save Configuration" button to save current rules to `.masking_config/config.json`
+   - **Load**: Click "Load Configuration" to import external JSON/YAML config files
+   - External configs are copied to local config directory (originals remain unchanged)
+
+3. **Preview Results**
+   - Click "Preview" button to open separate preview window
+   - Select a file from dropdown or browse for files
+   - View side-by-side comparison with line numbers and highlighting
+
+4. **Select Files**
    - Use "Select Files..." for individual files
    - Use "Select Folder..." for entire directories
    - Uncheck unwanted files in the tree view
 
-3. **Configure Output Options**
-   - Choose whether to backup original files
-   - Select output directory or overwrite originals
-   - Set overwrite behavior for existing files
-
-4. **Start Processing**
+5. **Start Processing**
    - Click "Start Masking" to begin processing
+   - Original files are never modified (output goes to separate directory)
    - Monitor progress in real-time
-   - Review results in the results panel
 
 ## Configuration
 
 ### Configuration File Location
 The application stores configuration in `.masking_config/config.json` in the current directory.
+
+**Important**: Configuration changes are only saved when you explicitly click "Save Configuration" button.
 
 ### Sample Configuration
 
@@ -151,7 +163,9 @@ log-masking-tool/
 │   ├── __init__.py
 │   ├── main_window.py      # Main application window
 │   ├── file_selector.py    # File selection interface
-│   └── rules_editor.py     # Rules editing interface
+│   ├── rules_editor.py     # Rules editing interface
+│   ├── preview_window.py   # Preview comparison window
+│   └── splash.jpg          # Splash screen image
 ├── test_data/              # Sample files for testing
 │   ├── sample_log.log
 │   └── testbench_log.txt
@@ -161,12 +175,35 @@ log-masking-tool/
 
 ### Key Components
 
-- **ConfigManager**: Persistent configuration storage and retrieval
+- **ConfigManager**: Configuration storage with explicit save/load functionality
 - **MaskingLogic**: Core masking algorithms and file processing
-- **MaskingWorkerThread**: Asynchronous file processing with progress reporting
+- **WorkerThread**: Asynchronous file processing with progress reporting
 - **FileSelector**: Interactive file/folder selection with tree view
-- **RulesEditor**: Dynamic masking rules management
+- **RulesEditor**: Dynamic masking rules management with save/load buttons
+- **PreviewWindow**: Separate window for side-by-side masking preview
 - **MainWindow**: Main GUI orchestrating all components
+- **AppInfo**: Centralized application metadata management
+
+## Key Features in Detail
+
+### Configuration Management
+The application uses a **explicit save** approach:
+- Rule changes are stored in memory until "Save Configuration" is clicked
+- No automatic saving prevents accidental configuration changes
+- External config files can be loaded without modifying originals
+
+### Preview Window
+- **Separate window**: Independent from main window for better workflow
+- **File selection**: Dropdown list or browse button for file selection  
+- **Side-by-side comparison**: Original content vs. masked content
+- **Line numbers**: Both sides show line numbers for easy reference
+- **Synchronized scrolling**: Scroll both sides together
+- **Change highlighting**: Modified lines are highlighted
+
+### Safe File Processing
+- **Original protection**: Source files are never modified
+- **Directory structure preservation**: Output maintains input folder structure
+- **Automatic output directory**: Creates `./output_masking` if not specified
 
 ## Examples
 
@@ -203,6 +240,28 @@ log-masking-tool/
 [INFO] Starting PROJECT_*** simulation
 [WARNING] Customer CUSTOMER_*** exceeded quota
 ```
+
+### Configuration Workflow Example
+
+1. **Add rules** (stored in memory only):
+   ```
+   Add Rule: pattern="secret_\\d+" replacement="SECRET_***"
+   Add Rule: pattern="PROJ_\\w+" replacement="PROJECT_***"
+   ```
+
+2. **Test with preview**:
+   - Click "Preview" button
+   - Select test file
+   - Verify masking results
+
+3. **Save configuration**:
+   - Click "💾 Save Configuration" 
+   - Rules are now saved to `.masking_config/config.json`
+
+4. **Load existing config**:
+   - Click "📁 Load Configuration"
+   - Select external JSON/YAML file
+   - Config is imported to local directory
 
 ## Development
 
@@ -244,6 +303,7 @@ The codebase follows Python PEP 8 style guidelines with comprehensive docstrings
 2. **Configuration File Errors**
    - Delete `.masking_config/config.json` to reset to defaults
    - Check JSON syntax if manually editing configuration
+   - Remember to click "Save Configuration" to persist changes
 
 3. **File Processing Errors**
    - Ensure files are UTF-8 encoded text files
