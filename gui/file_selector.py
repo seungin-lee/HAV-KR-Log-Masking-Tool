@@ -8,7 +8,7 @@ for hierarchical file display and exclusion capabilities as per specification.
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
                             QTreeView, QFileDialog, QLabel, QCheckBox, QMessageBox,
                             QHeaderView, QGroupBox, QSplitter, QFileSystemModel)
-from PyQt5.QtCore import Qt, pyqtSignal, QModelIndex, QDir, QFileInfo
+from PyQt5.QtCore import Qt, pyqtSignal, QModelIndex, QDir, QFileInfo, QTimer
 from PyQt5.QtGui import QStandardItemModel, QStandardItem
 from pathlib import Path
 from typing import List, Dict, Set
@@ -22,7 +22,6 @@ class FileSelectionModel(QFileSystemModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._checked_states = {}  # Dict to store checked states: {file_path: bool}
-        self._root_paths = set()  # Set to store root paths
         self.setRootPath("")
         self.setFilter(QDir.AllDirs | QDir.Files | QDir.NoDotAndDotDot)
         
@@ -30,7 +29,7 @@ class FileSelectionModel(QFileSystemModel):
         """Override data method to provide checkbox functionality"""
         if role == Qt.CheckStateRole and index.column() == 0:
             file_path = self.filePath(index)
-            return Qt.Checked if self._checked_states.get(file_path, True) else Qt.Unchecked
+            return Qt.Checked if self._checked_states.get(file_path, False) else Qt.Unchecked
         
         return super().data(index, role)
     
@@ -38,15 +37,19 @@ class FileSelectionModel(QFileSystemModel):
         """Override setData to handle checkbox state changes"""
         if role == Qt.CheckStateRole and index.column() == 0:
             file_path = self.filePath(index)
-            self._checked_states[file_path] = (value == Qt.Checked)
+            checked = (value == Qt.Checked)
+            
+            # Store state
+            self._checked_states[file_path] = checked
             
             # If it's a directory, recursively update children
             if self.isDir(index):
-                self._update_children_check_state(index, value == Qt.Checked)
+                self._update_children_check_state(index, checked)
             
             # Update parent directories if needed
             self._update_parent_check_state(index)
             
+            # Emit signal to notify views
             self.dataChanged.emit(index, index, [Qt.CheckStateRole])
             return True
         
@@ -64,8 +67,11 @@ class FileSelectionModel(QFileSystemModel):
         for row in range(self.rowCount(parent_index)):
             child_index = self.index(row, 0, parent_index)
             child_path = self.filePath(child_index)
+            
+            # Update state
             self._checked_states[child_path] = checked
             
+            # Recurse for directories
             if self.isDir(child_index):
                 self._update_children_check_state(child_index, checked)
     
@@ -77,65 +83,36 @@ class FileSelectionModel(QFileSystemModel):
         
         parent_path = self.filePath(parent_index)
         
-        # Count checked/unchecked children
-        total_children = 0
+        # Count checked children
         checked_children = 0
-        
         for row in range(self.rowCount(parent_index)):
             child_idx = self.index(row, 0, parent_index)
             child_path = self.filePath(child_idx)
-            total_children += 1
-            if self._checked_states.get(child_path, True):
+            if self._checked_states.get(child_path, False):
                 checked_children += 1
         
-        # Set parent state based on children
-        if checked_children == 0:
-            self._checked_states[parent_path] = False
-        elif checked_children == total_children:
-            self._checked_states[parent_path] = True
-        else:
-            # Partially checked - we'll mark as checked for now
-            self._checked_states[parent_path] = True
+        # Set parent state
+        self._checked_states[parent_path] = checked_children > 0
     
     def get_checked_files(self) -> List[str]:
         """Get list of checked file paths (files only, not directories)"""
         checked_files = []
         
-        def collect_checked_files(path: str) -> None:
-            path_obj = Path(path)
-            if not path_obj.exists():
-                return
-                
-            if path_obj.is_file():
-                # File is checked if not explicitly unchecked (default is checked)
-                if self._checked_states.get(path, True):
+        # Simply return files that are explicitly marked as True
+        for path, is_checked in self._checked_states.items():
+            if is_checked:
+                path_obj = Path(path)
+                if path_obj.exists() and path_obj.is_file():
                     checked_files.append(path)
-            elif path_obj.is_dir():
-                # Only traverse if directory is checked
-                if self._checked_states.get(path, True):
-                    try:
-                        for child in path_obj.iterdir():
-                            collect_checked_files(str(child))
-                    except (PermissionError, OSError):
-                        pass  # Skip inaccessible directories
-        
-        # Collect files from all added root paths
-        if hasattr(self, '_root_paths') and self._root_paths:
-            for root_path in self._root_paths:
-                collect_checked_files(root_path)
         
         return checked_files
     
     def add_root_path(self, path: str) -> None:
-        """Add a root path to track"""
-        if not hasattr(self, '_root_paths'):
-            self._root_paths = set()
-        self._root_paths.add(path)
+        """Add a root path (placeholder for compatibility)"""
+        pass  # Not needed in simplified version
     
-    def clear_root_paths(self) -> None:
-        """Clear all root paths"""
-        if hasattr(self, '_root_paths'):
-            self._root_paths.clear()
+    def clear_all_states(self) -> None:
+        """Clear all checked states"""
         self._checked_states.clear()
 
 
@@ -246,6 +223,9 @@ class FileSelector(QWidget):
         
         # Connect model signals
         self.file_model.dataChanged.connect(self._on_model_data_changed)
+        
+        # Also connect tree view click events for immediate feedback
+        self.tree_view.clicked.connect(self._on_tree_item_clicked)
     
     def _add_files(self) -> None:
         """Open file dialog to add multiple files"""
@@ -276,17 +256,63 @@ class FileSelector(QWidget):
         if self.tree_view.model() is None:
             self._setup_tree_model()
         
+        # For individual files, we need different handling than folders
         for file_path in file_paths:
             self.file_model.add_root_path(file_path)
             
-            # Set tree view root to show the files
-            parent_dir = Path(file_path).parent
-            root_index = self.file_model.index(str(parent_dir))
-            
-            if not self.current_root_indices:
-                self.tree_view.setRootIndex(root_index)
-            
-            self.current_root_indices.append(root_index)
+            # Explicitly set this specific file as checked
+            # and ensure other files in the same directory are unchecked by default
+            normalized_path = str(Path(file_path).resolve())
+            self.file_model._checked_states[normalized_path] = True
+        
+        # Display strategy: show the common parent directory but only check selected files
+        if file_paths:
+            # Find common parent directory for display
+            parent_dirs = [Path(fp).parent for fp in file_paths]
+            if len(set(parent_dirs)) == 1:
+                # All files from same directory - show that directory
+                parent_dir = parent_dirs[0]
+                root_index = self.file_model.index(str(parent_dir))
+                
+                # Set the directory as root for display
+                if not self.current_root_indices:
+                    self.tree_view.setRootIndex(root_index)
+                self.current_root_indices.append(root_index)
+                
+                # Important: Uncheck all other items (files and directories) that weren't selected
+                try:
+                    selected_paths = {str(Path(fp).resolve()) for fp in file_paths}
+                    
+                    # First, uncheck the parent directory itself 
+                    parent_path_str = str(parent_dir.resolve())
+                    self.file_model._checked_states[parent_path_str] = False
+                    self.file_model._checked_states[str(parent_dir)] = False
+                    
+                    # Then uncheck all child items that weren't explicitly selected
+                    for item in parent_dir.iterdir():
+                        item_path = str(item.resolve())
+                        item_path_original = str(item)
+                        
+                        if item_path not in selected_paths:
+                            # This item was not selected - uncheck it
+                            self.file_model._checked_states[item_path] = False
+                            self.file_model._checked_states[item_path_original] = False
+                            
+                            # If it's a directory, also uncheck its children
+                            if item.is_dir():
+                                try:
+                                    for child in item.rglob('*'):
+                                        child_path = str(child.resolve())
+                                        child_path_original = str(child)
+                                        self.file_model._checked_states[child_path] = False  
+                                        self.file_model._checked_states[child_path_original] = False
+                                except (PermissionError, OSError):
+                                    pass
+                except (PermissionError, OSError):
+                    pass
+            else:
+                # Files from different directories - show filesystem root
+                self.tree_view.setRootIndex(self.file_model.index(""))
         
         self._hide_empty_state()
         self._update_selection_summary()
@@ -334,17 +360,23 @@ class FileSelector(QWidget):
     
     def _clear_all(self) -> None:
         """Clear all files and folders"""
-        self.file_model.clear_root_paths()
+        self.file_model.clear_all_states()
         self.current_root_indices.clear()
-        self.tree_view.setModel(None)  # Remove model to show empty state
+        self.tree_view.setModel(None)
         self._show_empty_state()
         self._update_selection_summary()
     
     def _on_model_data_changed(self, top_left: QModelIndex, bottom_right: QModelIndex, roles: List[int]) -> None:
         """Handle model data changes (checkbox state changes)"""
-        if Qt.CheckStateRole in roles:
-            self._update_selection_summary()
-            self._emit_selection_changed()
+        # Always update when any model data changes - this ensures UI stays in sync
+        self._update_selection_summary()
+        self._emit_selection_changed()
+    
+    def _on_tree_item_clicked(self, index: QModelIndex) -> None:
+        """Handle tree view item clicks - provides immediate feedback"""
+        # Force update selection summary after any click
+        QTimer.singleShot(50, self._update_selection_summary)  # Small delay to ensure state is updated
+        QTimer.singleShot(50, self._emit_selection_changed)
     
     def _update_selection_summary(self) -> None:
         """Update the selection summary label"""
