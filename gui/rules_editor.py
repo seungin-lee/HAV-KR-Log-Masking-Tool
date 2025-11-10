@@ -186,51 +186,31 @@ class RulesTableModel(QAbstractTableModel):
         return len(errors) == 0, errors
 
 
-class PreviewWidget(QWidget):
+# Import the new DiffViewWidget
+try:
+    from .diff_view_widget import DiffViewWidget
+except ImportError:
+    from diff_view_widget import DiffViewWidget
+
+# Use DiffViewWidget as PreviewWidget for backward compatibility
+class PreviewWidget(DiffViewWidget):
     """
-    Widget for previewing masking results
+    Enhanced preview widget using diff view for masking results
     """
     
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._setup_ui()
+        # Connect the update button to parent's preview function
+        self.update_btn.clicked.connect(self._request_parent_update)
     
-    def _setup_ui(self):
-        """Set up the preview interface"""
-        layout = QVBoxLayout(self)
-        
-        # Title
-        title = QLabel("Masking Preview")
-        title.setFont(QFont("Arial", 10, QFont.Bold))
-        layout.addWidget(title)
-        
-        # Input text area
-        input_label = QLabel("Sample Input:")
-        layout.addWidget(input_label)
-        
-        self.input_text = QTextEdit()
-        self.input_text.setMaximumHeight(100)
-        self.input_text.setPlaceholderText("Enter sample log text to preview masking...")
-        layout.addWidget(self.input_text)
-        
-        # Output text area
-        output_label = QLabel("Masked Output:")
-        layout.addWidget(output_label)
-        
-        self.output_text = QTextEdit()
-        self.output_text.setMaximumHeight(100)
-        self.output_text.setReadOnly(True)
-        self.output_text.setStyleSheet("background-color: #f0f0f0;")
-        layout.addWidget(self.output_text)
-        
-        # Preview button
-        self.preview_btn = QPushButton("Update Preview")
-        layout.addWidget(self.preview_btn)
+    def _request_parent_update(self):
+        """Request update from parent widget"""
+        if hasattr(self.parent(), '_update_preview'):
+            self.parent()._update_preview()
     
     def set_preview_text(self, original: str, masked: str):
-        """Set the preview text"""
-        self.input_text.setPlainText(original)
-        self.output_text.setPlainText(masked)
+        """Set the preview text - backward compatibility method"""
+        self.set_preview_content(original, masked)
 
 
 class RulesEditor(QWidget):
@@ -370,9 +350,11 @@ class RulesEditor(QWidget):
         # Rules model changes
         self.rules_model.rules_changed.connect(self._on_rules_changed)
         
-        # Preview functionality
-        self.preview_widget.preview_btn.clicked.connect(self._update_preview)
-        self.preview_widget.input_text.textChanged.connect(self._update_preview)
+        # Preview functionality - DiffViewWidget has update_btn and auto-updates
+        if hasattr(self.preview_widget, 'update_btn'):
+            self.preview_widget.update_btn.clicked.connect(self._update_preview)
+        if hasattr(self.preview_widget, 'input_text'):
+            self.preview_widget.input_text.textChanged.connect(self._update_preview)
     
     def _on_top_module_changed(self):
         """Handle top module name changes"""
@@ -460,7 +442,7 @@ class RulesEditor(QWidget):
     def _update_preview(self):
         """Update the masking preview"""
         top_module = self.top_module_edit.text().strip()
-        sample_text = self.preview_widget.input_text.toPlainText()
+        sample_text = self.preview_widget.get_sample_text()  # Use the new method
         rules = self.rules_model.get_rules()
         
         if sample_text:
