@@ -33,8 +33,8 @@ current_dir = Path(__file__).parent.absolute()
 sys.path.insert(0, str(current_dir))
 
 from PyQt5.QtWidgets import QApplication, QMessageBox, QSplashScreen
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QIcon, QPixmap, QPainter, QFont
+from PyQt5.QtCore import Qt, QTimer, QRect
+from PyQt5.QtGui import QIcon, QPixmap, QPainter, QFont, QColor, QPen, QLinearGradient
 from gui.main_window import MainWindow
 
 
@@ -45,27 +45,82 @@ def create_splash_screen() -> QSplashScreen:
     Returns:
         QSplashScreen: Configured splash screen widget
     """
-    # Create a simple splash screen pixmap
-    pixmap = QPixmap(400, 200)
-    pixmap.fill(Qt.white)
+    # Load splash image
+    splash_image_path = os.path.join(current_dir, "gui", "splash.jpg")
     
-    # Draw splash content
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    
-    # Title
-    title_font = QFont("Arial", 18, QFont.Bold)
-    painter.setFont(title_font)
-    painter.setPen(Qt.blue)
-    painter.drawText(pixmap.rect(), Qt.AlignCenter, "Log Masking Tool")
-    
-    # Subtitle
-    subtitle_font = QFont("Arial", 10)
-    painter.setFont(subtitle_font)
-    painter.setPen(Qt.gray)
-    painter.drawText(pixmap.rect().adjusted(0, 40, 0, 0), Qt.AlignCenter, "Loading...")
-    
-    painter.end()
+    if os.path.exists(splash_image_path):
+        # Load image from file
+        pixmap = QPixmap(splash_image_path)
+        
+        # Scale image if needed (maintain aspect ratio)
+        if pixmap.width() > 600 or pixmap.height() > 400:
+            pixmap = pixmap.scaled(600, 400, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        
+        # Add text overlay on the image
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        
+        # Application info (you can modify these values)
+        app_name = "HAV KR Log Masking Tool"
+        version = "v1.0.0"
+        author = "Seungin Lee"
+        email = "seungin.lee@siemens.com"
+        
+        # Semi-transparent background for text
+        painter.fillRect(0, pixmap.height() - 80, pixmap.width(), 80, QColor(0, 0, 0, 128))
+        
+        # Application name
+        title_font = QFont("Arial", 16, QFont.Bold)
+        painter.setFont(title_font)
+        painter.setPen(Qt.white)
+        painter.drawText(10, pixmap.height() - 60, app_name)
+        
+        # Version
+        info_font = QFont("Arial", 10)
+        painter.setFont(info_font)
+        painter.setPen(QColor(220, 220, 220))
+        painter.drawText(10, pixmap.height() - 40, version)
+        
+        # Author info
+        painter.drawText(10, pixmap.height() - 25, f"By {author}")
+        painter.drawText(10, pixmap.height() - 10, email)
+        
+        painter.end()
+    else:
+        # Fallback: create a simple splash screen if image not found
+        pixmap = QPixmap(500, 300)
+        pixmap.fill(Qt.white)
+        
+        # Draw fallback content
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        
+        # Draw gradient background
+        gradient = QLinearGradient(0, 0, 0, pixmap.height())
+        gradient.setColorAt(0, Qt.white)
+        gradient.setColorAt(1, QColor(240, 240, 255))
+        painter.fillRect(pixmap.rect(), gradient)
+        
+        # Draw border
+        painter.setPen(QPen(Qt.darkBlue, 2))
+        painter.drawRect(pixmap.rect().adjusted(1, 1, -1, -1))
+        
+        # Title
+        title_font = QFont("Arial", 24, QFont.Bold)
+        painter.setFont(title_font)
+        painter.setPen(Qt.darkBlue)
+        title_rect = QRect(0, 80, pixmap.width(), 40)
+        painter.drawText(title_rect, Qt.AlignCenter, "Log Masking Tool")
+        
+        # Error message
+        error_font = QFont("Arial", 10)
+        painter.setFont(error_font)
+        painter.setPen(Qt.red)
+        error_rect = QRect(50, 160, pixmap.width() - 100, 40)
+        painter.drawText(error_rect, Qt.AlignCenter | Qt.TextWordWrap, 
+                        f"Splash image not found: {splash_image_path}")
+        
+        painter.end()
     
     # Create splash screen
     splash = QSplashScreen(pixmap)
@@ -168,22 +223,50 @@ def main():
         # Set up application
         app = setup_application()
         
-        # Create and show main window directly (no splash screen)
-        try:
-            main_window = create_main_window()
-            main_window.show()
-            main_window.raise_()
-            main_window.activateWindow()
+        # Create and show splash screen
+        splash = create_splash_screen()
+        splash.show()
+        app.processEvents()  # Process events to show splash immediately
+        
+        # Show loading message
+        splash.showMessage("Initializing application...", Qt.AlignBottom | Qt.AlignCenter, Qt.black)
+        app.processEvents()
+        
+        # Create main window
+        main_window = None
+        
+        def show_loading_config():
+            splash.showMessage("Loading configuration...", Qt.AlignBottom | Qt.AlignCenter, Qt.black)
+            app.processEvents()
             
-            print("Log Masking Tool started successfully")
-            
-        except Exception as e:
-            QMessageBox.critical(
-                None, 
-                "Startup Error", 
-                f"Failed to initialize application:\n{str(e)}"
-            )
-            sys.exit(1)
+        def show_creating_window():
+            splash.showMessage("Creating main window...", Qt.AlignBottom | Qt.AlignCenter, Qt.black)
+            app.processEvents()
+        
+        def create_and_show_main_window():
+            nonlocal main_window
+            try:
+                main_window = create_main_window()
+                splash.finish(main_window)  # Close splash and show main window
+                main_window.show()
+                main_window.raise_()
+                main_window.activateWindow()
+                
+                print("Log Masking Tool started successfully")
+                
+            except Exception as e:
+                splash.close()
+                QMessageBox.critical(
+                    None, 
+                    "Startup Error", 
+                    f"Failed to initialize application:\n{str(e)}"
+                )
+                app.quit()
+        
+        # Set up timers for splash progression
+        QTimer.singleShot(1000, show_loading_config)
+        QTimer.singleShot(1500, show_creating_window)
+        QTimer.singleShot(2000, create_and_show_main_window)
         
         # Start application event loop
         sys.exit(app.exec_())
