@@ -2,7 +2,7 @@
   "top_module_name": "hdl_top",
   "masking_rules": [
     {
-      "pattern": "project_alpha",
+      "pattern": "project_phoenix",
       "replacement": "PROJECT_***"
     },
     {

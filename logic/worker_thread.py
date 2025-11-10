@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from .masking_logic import MaskingLogic
+from .file_structure_manager import FileStructureManager
 
 
 class MaskingWorkerThread(QThread):
@@ -42,6 +43,11 @@ class MaskingWorkerThread(QThread):
         self.output_directory = None
         self.backup_original = True
         self.overwrite_mode = False
+        self.preserve_structure = True  # New option for structure preservation
+        
+        # File structure management
+        self.structure_manager = FileStructureManager()
+        self.file_mappings = {}  # input -> output path mappings
         
         # Control flags
         self._is_running = False
@@ -51,7 +57,8 @@ class MaskingWorkerThread(QThread):
                       masking_rules: List[Dict[str, str]], 
                       output_directory: str = None, 
                       backup_original: bool = True,
-                      overwrite_mode: bool = False) -> None:
+                      overwrite_mode: bool = False,
+                      preserve_structure: bool = True) -> None:
         """
         Configure the masking task parameters
         
@@ -62,6 +69,7 @@ class MaskingWorkerThread(QThread):
             output_directory: Output directory (None for in-place processing)
             backup_original: Whether to create backup files
             overwrite_mode: Whether to overwrite existing files
+            preserve_structure: Whether to preserve directory structure
         """
         self.file_paths = file_paths[:]  # Copy the list
         self.top_module_name = top_module_name
@@ -69,7 +77,14 @@ class MaskingWorkerThread(QThread):
         self.output_directory = output_directory
         self.backup_original = backup_original
         self.overwrite_mode = overwrite_mode
+        self.preserve_structure = preserve_structure
         self._should_stop = False
+        
+        # Prepare file mappings if output directory is specified
+        if self.output_directory:
+            self.file_mappings = self.structure_manager.prepare_file_mappings(
+                file_paths, output_directory, preserve_structure
+            )
     
     def stop_processing(self) -> None:
         """
@@ -205,7 +220,7 @@ class MaskingWorkerThread(QThread):
     
     def _determine_output_path(self, input_file_path: str) -> str:
         """
-        Determine the output file path based on configuration
+        Determine the output file path based on configuration and structure preservation
         
         Args:
             input_file_path: Path to the input file
@@ -214,10 +229,14 @@ class MaskingWorkerThread(QThread):
             str: Output file path
         """
         if self.output_directory:
-            # Save to specified output directory
-            input_path = Path(input_file_path)
-            output_path = Path(self.output_directory) / input_path.name
-            return str(output_path)
+            # Use FileStructureManager for proper path mapping
+            if input_file_path in self.file_mappings:
+                return self.file_mappings[input_file_path]
+            else:
+                # Fallback: generate path on the fly
+                return self.structure_manager.generate_output_path(
+                    input_file_path, self.output_directory, self.preserve_structure
+                )
         else:
             # Overwrite original file
             return input_file_path

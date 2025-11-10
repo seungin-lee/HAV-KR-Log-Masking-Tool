@@ -107,6 +107,14 @@ class ProcessingControlWidget(QWidget):
         self.overwrite_checkbox.setChecked(False)
         options_layout.addWidget(self.overwrite_checkbox)
         
+        self.preserve_structure_checkbox = QCheckBox("Preserve directory structure in output")
+        self.preserve_structure_checkbox.setChecked(True)
+        self.preserve_structure_checkbox.setToolTip(
+            "When enabled, maintains the original folder hierarchy in the output directory.\n"
+            "Example: input/logs/debug/file.log → output/logs/debug/file.log"
+        )
+        options_layout.addWidget(self.preserve_structure_checkbox)
+        
         # Output directory selection
         output_layout = QHBoxLayout()
         self.output_dir_checkbox = QCheckBox("Save to specific directory:")
@@ -195,6 +203,7 @@ class ProcessingControlWidget(QWidget):
         return {
             'backup_original': self.backup_checkbox.isChecked(),
             'overwrite_existing': self.overwrite_checkbox.isChecked(),
+            'preserve_structure': self.preserve_structure_checkbox.isChecked(),
             'output_directory': self.output_directory if self.output_dir_checkbox.isChecked() else None
         }
 
@@ -509,7 +518,8 @@ class MainWindow(QMainWindow):
             masking_rules=self.rules_editor.get_rules(),
             output_directory=output_options.get('output_directory'),
             backup_original=output_options.get('backup_original', True),
-            overwrite_mode=output_options.get('overwrite_existing', False)
+            overwrite_mode=output_options.get('overwrite_existing', False),
+            preserve_structure=output_options.get('preserve_structure', True)
         )
         
         # Update UI state
