@@ -1,0 +1,4 @@
+tb_top.cpu.alu.add_unit.result_signal some error occurred
+tb_top.memory.cache.controller.data_bus debugging info
+Normal log line without hierarchy
+tb_top.io.uart.tx_buffer.status_flag final result

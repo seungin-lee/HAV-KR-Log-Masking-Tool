@@ -6,6 +6,8 @@ ensuring output files maintain the same relative structure as input files.
 """
 
 import os
+import tempfile
+import shutil
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
 import logging
@@ -83,27 +85,20 @@ class FileStructureManager:
             # File is not under root path - use just filename
             return Path(file_path).name
     
-    def generate_output_path(self, input_file: str, output_dir: str, 
-                           preserve_structure: bool = True) -> str:
+    def generate_output_path(self, input_file: str, output_dir: str) -> str:
         """
-        Generate output file path with optional structure preservation
+        Generate output file path with structure preservation (always enabled)
         
         Args:
             input_file: Input file path
             output_dir: Output directory path
-            preserve_structure: Whether to preserve directory structure
             
         Returns:
             str: Generated output file path
         """
         output_dir_path = Path(output_dir)
         
-        if not preserve_structure:
-            # Just use filename in output directory
-            filename = Path(input_file).name
-            return str(output_dir_path / filename)
-        
-        # Preserve structure
+        # Always preserve structure as per new requirements
         if self.common_root is None:
             # Calculate common root if not already done
             self.calculate_common_root([input_file])
@@ -136,29 +131,25 @@ class FileStructureManager:
             logging.error(f"Failed to create directories for {output_path}: {e}")
             return False
     
-    def prepare_file_mappings(self, input_files: List[str], output_dir: str, 
-                            preserve_structure: bool = True) -> Dict[str, str]:
+    def prepare_file_mappings(self, input_files: List[str], output_dir: str) -> Dict[str, str]:
         """
-        Prepare mapping of input files to output files
+        Prepare mapping of input files to output files (always preserves structure)
         
         Args:
             input_files: List of input file paths
             output_dir: Output directory path
-            preserve_structure: Whether to preserve directory structure
             
         Returns:
             Dict[str, str]: Mapping of input_path -> output_path
         """
-        if preserve_structure and len(input_files) > 1:
-            # Calculate common root for multiple files
+        # Always calculate common root for structure preservation
+        if len(input_files) > 1:
             self.calculate_common_root(input_files)
         
         mappings = {}
         
         for input_file in input_files:
-            output_path = self.generate_output_path(
-                input_file, output_dir, preserve_structure
-            )
+            output_path = self.generate_output_path(input_file, output_dir)
             
             # Ensure output directory exists
             if not self.ensure_output_directories(output_path):
@@ -204,34 +195,124 @@ class FileStructureManager:
                 conflicts.append(f"Output file already exists: {output_path}")
         
         return len(conflicts) == 0, conflicts
+    
+    def determine_output_directory(self, user_specified: Optional[str] = None) -> str:
+        """
+        Determine output directory based on user specification or default
+        
+        Args:
+            user_specified: User-specified output directory path
+            
+        Returns:
+            str: Final output directory path
+        """
+        if user_specified and user_specified.strip():
+            output_dir = Path(user_specified.strip()).resolve()
+        else:
+            # Default: output_masking in current directory
+            output_dir = Path.cwd() / "output_masking"
+        
+        # Create directory if it doesn't exist
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            logging.info(f"Output directory ensured: {output_dir}")
+        except (OSError, PermissionError) as e:
+            logging.error(f"Failed to create output directory {output_dir}: {e}")
+            raise
+        
+        return str(output_dir)
+    
+    def check_file_conflicts(self, file_mappings: Dict[str, str]) -> List[str]:
+        """
+        Check for existing files in output paths
+        
+        Args:
+            file_mappings: Dictionary mapping input paths to output paths
+            
+        Returns:
+            List[str]: List of output paths that already exist
+        """
+        conflicts = []
+        
+        for input_path, output_path in file_mappings.items():
+            if Path(output_path).exists():
+                conflicts.append(output_path)
+        
+        return conflicts
+    
+    def safe_write_file(self, content: str, output_path: str, overwrite: bool = False) -> bool:
+        """
+        Safely write content to file using atomic operations
+        
+        Args:
+            content: Content to write
+            output_path: Target file path
+            overwrite: Whether to overwrite existing files
+            
+        Returns:
+            bool: True if successful, False otherwise
+        """
+        output_file = Path(output_path)
+        
+        # Check if file exists and overwrite is not allowed
+        if output_file.exists() and not overwrite:
+            logging.warning(f"File exists and overwrite not allowed: {output_path}")
+            return False
+        
+        # Ensure parent directories exist
+        if not self.ensure_output_directories(output_path):
+            return False
+        
+        try:
+            # Write to temporary file first (atomic operation)
+            with tempfile.NamedTemporaryFile(
+                mode='w', 
+                encoding='utf-8', 
+                dir=output_file.parent, 
+                delete=False,
+                suffix='.tmp'
+            ) as temp_file:
+                temp_file.write(content)
+                temp_path = temp_file.name
+            
+            # Atomically move temporary file to final destination
+            shutil.move(temp_path, output_path)
+            logging.info(f"Successfully wrote file: {output_path}")
+            return True
+            
+        except (OSError, IOError, PermissionError) as e:
+            logging.error(f"Failed to write file {output_path}: {e}")
+            # Clean up temporary file if it exists
+            try:
+                temp_path_obj = Path(temp_path)
+                if temp_path_obj.exists():
+                    temp_path_obj.unlink()
+            except:
+                pass
+            return False
 
 
 # Utility functions for direct use
-def preserve_directory_structure(input_files: List[str], output_dir: str) -> Dict[str, str]:
+def prepare_safe_output_structure(input_files: List[str], user_output_dir: Optional[str] = None) -> Tuple[str, Dict[str, str], List[str]]:
     """
-    Convenience function to generate structure-preserving file mappings
+    Convenience function to safely prepare output structure with conflict checking
     
     Args:
         input_files: List of input file paths
-        output_dir: Output directory path
+        user_output_dir: User-specified output directory (None for default)
         
     Returns:
-        Dict[str, str]: Mapping of input_path -> output_path
+        Tuple[str, Dict[str, str], List[str]]: (output_dir, file_mappings, conflicts)
     """
     manager = FileStructureManager()
-    return manager.prepare_file_mappings(input_files, output_dir, preserve_structure=True)
-
-
-def flatten_directory_structure(input_files: List[str], output_dir: str) -> Dict[str, str]:
-    """
-    Convenience function to generate flat file mappings (no structure preservation)
     
-    Args:
-        input_files: List of input file paths
-        output_dir: Output directory path
-        
-    Returns:
-        Dict[str, str]: Mapping of input_path -> output_path
-    """
-    manager = FileStructureManager()
-    return manager.prepare_file_mappings(input_files, output_dir, preserve_structure=False)
+    # Determine output directory
+    output_dir = manager.determine_output_directory(user_output_dir)
+    
+    # Prepare file mappings with structure preservation
+    file_mappings = manager.prepare_file_mappings(input_files, output_dir)
+    
+    # Check for conflicts
+    conflicts = manager.check_file_conflicts(file_mappings)
+    
+    return output_dir, file_mappings, conflicts

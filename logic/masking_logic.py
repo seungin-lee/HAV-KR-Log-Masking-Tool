@@ -217,6 +217,56 @@ class MaskingLogic:
         
         return stats
     
+    def process_file_content(self, input_path: str) -> Dict[str, any]:
+        """
+        Process a file and return the masked content (without writing to disk)
+        
+        Args:
+            input_path: Path to input file
+            
+        Returns:
+            Dictionary with processing results:
+            - 'content': str (masked content)
+            - 'processed_lines': int
+            - 'modified_lines': int
+            - 'success': bool
+            - 'error': str (if success is False)
+        """
+        result = {
+            'content': '',
+            'processed_lines': 0,
+            'modified_lines': 0,
+            'success': False,
+            'error': None
+        }
+        
+        try:
+            input_path = Path(input_path)
+            
+            if not input_path.exists():
+                result['error'] = f"Input file not found: {input_path}"
+                return result
+            
+            # Process file content line by line
+            content_lines = []
+            
+            with open(input_path, 'r', encoding='utf-8') as input_file:
+                for line in input_file:
+                    processed_line, was_modified = self.process_line(line)
+                    content_lines.append(processed_line)
+                    
+                    result['processed_lines'] += 1
+                    if was_modified:
+                        result['modified_lines'] += 1
+            
+            result['content'] = ''.join(content_lines)
+            result['success'] = True
+            
+        except Exception as e:
+            result['error'] = str(e)
+        
+        return result
+    
     def get_preview(self, text: str, max_lines: int = 20) -> Tuple[List[str], List[str]]:
         """
         Generate preview of masking operation on sample text

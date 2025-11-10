@@ -53,7 +53,18 @@
 | **체크박스 구현 및 제외** | QFileSystemModel을 상속받은 FileSelectionModel 커스텀 클래스 구현 | 1\. FileSelectionModel.data() 메서드를 오버라이드하여 Qt.CheckStateRole 요청 시 체크 상태를 반환합니다. 2\. FileSelectionModel.setData() 메서드를 오버라이드하여 사용자의 클릭에 따라 상태를 변경하고, 이 상태를 \*\*내부 딕셔너리(self.\_checked\_states)\*\*에 저장합니다. |
 | **기본 상태 및 필터링** | FileSelectionModel의 초기화 및 MainWindow의 데이터 추출 로직 | 모든 파일은 기본적으로 \*\*체크된 상태(Qt.Checked)\*\*로 설정되어야 합니다. MainWindow는 'Start Masking' 시 **체크된 파일 경로**만 필터링하여 WorkerThread에 전달합니다. |
 
-### **4.3.2. 동적 마스킹 규칙 관리 (gui/rules\_editor.py & config/config\_manager.py)**
+### **4.3.2. 안전한 출력 관리 (Safe Output Management)**
+
+출력 관리는 사용자 선택 옵션을 최소화하고 안전성을 최우선으로 하는 고정 정책을 적용합니다.
+
+| 정책 | 구현 방식 | 기술적 상세 |
+| :---- | :---- | :---- |
+| **원본 파일 절대 보호** | 모든 출력이 별도 디렉터리로 강제 | 사용자가 선택할 수 있는 옵션 없음. 시스템이 항상 별도 출력 경로 사용을 강제하여 원본 파일 변경 방지 |
+| **구조 보존 항상 적용** | preserve\_structure=True 고정 | 사용자 선택 옵션 제거. 항상 원본 디렉터리 구조를 출력에 완전히 복제 |
+| **기본 출력 디렉터리** | ./output\_masking 자동 생성 | 사용자가 출력 디렉터리를 지정하지 않으면 현재 경로에 output\_masking 폴더 자동 생성 |
+| **충돌 처리만 사용자 확인** | 파일 존재 시에만 다이얼로그 표시 | 출력 파일이 이미 존재할 때만 덮어쓰기/건너뛰기 확인. 다른 모든 동작은 자동화 |
+
+### **4.3.3. 동적 마스킹 규칙 관리 (gui/rules\_editor.py & config/config\_manager.py)**
 
 규칙 관리 인터페이스는 사용자가 정규식 지식이 없더라도 쉽게 규칙을 추가하고 영구 보존할 수 있도록 설계합니다.
 
@@ -63,7 +74,7 @@
 | **규칙 추가 ('Add')** | GUI 입력 필드(QLineEdit)의 내용을 ConfigManager로 전달 | 'Add' 버튼 클릭 시: 1\. RulesTableModel에 데이터를 추가하고 뷰를 업데이트합니다. 2\. ConfigManager.save\_rules()를 호출하여 **JSON/YAML 파일에 즉시 쓰기**를 실행합니다. |
 | **Top Module Name 설정** | MainWindow 또는 RulesEditor 내에 전용 QLineEdit 위젯 사용 | 이 값은 ConfigManager가 직접 관리하며, 규칙과 함께 설정 파일에 저장됩니다. 이 필드는 마스킹 실행 시 필수(Not Null)로 검증되어야 합니다. |
 
-### **4.3.3. SoC Hierarchy Path 마스킹 로직 (logic/masking\_logic.py)**
+### **4.3.4. SoC Hierarchy Path 마스킹 로직 (logic/masking\_logic.py)**
 
 마스킹 로직은 경로의 **Top 및 Leaf 요소를 보존**하고 **중간 요소의 개수를 유지**하는 커스텀 알고리즘을 구현합니다.
 
@@ -72,7 +83,7 @@
 | **경로 탐지 및 마스킹** | mask\_hierarchy\_path(line, top\_module\_name, delimiter='.') | 1\. **정규식 탐지:** 입력된 top\_module\_name을 사용하여 로그 라인 내에서 전체 Path를 탐지합니다. 2\. **분할:** 탐지된 경로 문자열을 경로 구분자(., /)를 기준으로 **리스트**로 분할합니다. 3\. **요소 분리:** 첫 번째 요소(Top)와 마지막 요소(Leaf)를 추출하고, 중간 요소 리스트를 식별합니다. 4\. **마스킹 처리:** 중간 요소 리스트의 길이(N)만큼 \*를 생성하여 새로운 중간 요소 리스트를 만듭니다. (e.g., \['a', 'b', 'c'\] $\\rightarrow$ \['\*', '\*', '\*'\]). 5\. **재결합:** Top, 새로운 중간 요소, Leaf를 **경로 구분자로 다시 결합**합니다. 6\. **치환:** 원본 로그 라인에서 탐지된 경로를 이 최종 마스킹 경로로 대체합니다. |
 | **일반 규칙 적용** | apply\_regex\_rules(line, rules) | ConfigManager에서 로드된 **추가 마스킹 규칙** 목록(단어/Regex 및 치환 내용)을 순회하며, 로그 라인에 대해 re.sub() 함수를 호출하여 치환을 수행합니다. 이때, **Hierarchy Path 마스킹이 일반 규칙보다 먼저 실행**되어야 충돌을 방지할 수 있습니다. |
 
-### **4.3.4. 출력 파일 계층 구조 보존 및 안전한 저장 (logic/file\_structure\_manager.py)**
+### **4.3.5. 출력 파일 계층 구조 보존 및 안전한 저장 (logic/file\_structure\_manager.py)**
 
 원본 파일 보호 및 계층 구조 보존을 위한 안전한 출력 관리 기능을 담당합니다.
 
@@ -86,7 +97,7 @@
 | **안전한 파일 쓰기** | safe\_write\_file(content: str, output\_path: str, overwrite: bool) -> bool | 1\. 원본 파일 변경 방지를 위한 안전장치 2\. overwrite 플래그에 따른 파일 덮어쓰기 처리 3\. 임시 파일 사용 후 원자적 이동(atomic move) |
 
 
-### **4.3.5. 비동기 파일 처리 (logic/worker\_thread.py)**
+### **4.3.6. 비동기 파일 처리 (logic/worker\_thread.py)**
 
 대용량 로그 파일 처리를 위한 비동기 I/O 및 안전한 출력 관리를 담당합니다.
 

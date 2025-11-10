@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                             QSplitter, QPushButton, QProgressBar, QLabel, 
                             QStatusBar, QMenuBar, QAction, QMessageBox, 
                             QFileDialog, QTextEdit, QTabWidget, QGroupBox,
-                            QCheckBox, QSpinBox, QFrame)
+                            QCheckBox, QSpinBox, QFrame, QLineEdit)
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QThread
 from PyQt5.QtGui import QIcon, QFont, QPixmap
 import os
@@ -25,8 +25,10 @@ import time
 from config.config_manager import ConfigManager
 from logic.masking_logic import MaskingLogic
 from logic.worker_thread import MaskingWorkerThread, validate_file_list, estimate_processing_time
+from logic.file_structure_manager import prepare_safe_output_structure
 from .file_selector import FileSelector
 from .rules_editor import RulesEditor
+from .conflict_dialog import FileConflictDialog
 
 
 class ProcessingControlWidget(QWidget):
@@ -46,6 +48,25 @@ class ProcessingControlWidget(QWidget):
     def _setup_ui(self):
         """Set up the processing control interface"""
         layout = QVBoxLayout(self)
+        
+        # Output directory selection
+        output_group = QGroupBox("Output Settings")
+        output_layout = QVBoxLayout(output_group)
+        
+        # Output directory selection
+        dir_layout = QHBoxLayout()
+        dir_layout.addWidget(QLabel("Output Directory:"))
+        
+        self.output_dir_edit = QLineEdit()
+        self.output_dir_edit.setPlaceholderText("Leave empty for default (./output_masking)")
+        dir_layout.addWidget(self.output_dir_edit)
+        
+        self.browse_btn = QPushButton("Browse...")
+        self.browse_btn.clicked.connect(self._browse_output_directory)
+        dir_layout.addWidget(self.browse_btn)
+        
+        output_layout.addLayout(dir_layout)
+        layout.addWidget(output_group)
         
         # Control buttons
         button_layout = QHBoxLayout()
@@ -95,41 +116,24 @@ class ProcessingControlWidget(QWidget):
         
         layout.addLayout(button_layout)
         
-        # Options section
-        options_group = QGroupBox("Output Options")
-        options_layout = QVBoxLayout(options_group)
+        # Safety notice - no options needed since behavior is fixed by spec
+        safety_group = QGroupBox("Output Safety")
+        safety_layout = QVBoxLayout(safety_group)
         
-        self.backup_checkbox = QCheckBox("Create backup of original files")
-        self.backup_checkbox.setChecked(True)
-        options_layout.addWidget(self.backup_checkbox)
+        # Important notice about file safety
+        notice_label = QLabel("Original files are NEVER modified - all output goes to separate directory")
+        notice_label.setStyleSheet("color: #2196F3; font-weight: bold; font-size: 12px; margin: 5px 0;")
+        safety_layout.addWidget(notice_label)
         
-        self.overwrite_checkbox = QCheckBox("Overwrite existing output files")
-        self.overwrite_checkbox.setChecked(False)
-        options_layout.addWidget(self.overwrite_checkbox)
+        structure_label = QLabel("Directory structure is ALWAYS preserved")
+        structure_label.setStyleSheet("color: #4CAF50; font-weight: bold; font-size: 12px; margin: 5px 0;")
+        safety_layout.addWidget(structure_label)
         
-        self.preserve_structure_checkbox = QCheckBox("Preserve directory structure in output")
-        self.preserve_structure_checkbox.setChecked(True)
-        self.preserve_structure_checkbox.setToolTip(
-            "When enabled, maintains the original folder hierarchy in the output directory.\n"
-            "Example: input/logs/debug/file.log → output/logs/debug/file.log"
-        )
-        options_layout.addWidget(self.preserve_structure_checkbox)
+        conflict_label = QLabel("File conflicts are handled with user confirmation")
+        conflict_label.setStyleSheet("color: #FF9800; font-weight: bold; font-size: 12px; margin: 5px 0;")
+        safety_layout.addWidget(conflict_label)
         
-        # Output directory selection
-        output_layout = QHBoxLayout()
-        self.output_dir_checkbox = QCheckBox("Save to specific directory:")
-        self.output_dir_label = QLabel("(Not selected)")
-        self.output_dir_label.setStyleSheet("color: gray; font-style: italic;")
-        self.browse_output_btn = QPushButton("Browse...")
-        self.browse_output_btn.setEnabled(False)
-        
-        output_layout.addWidget(self.output_dir_checkbox)
-        output_layout.addWidget(self.output_dir_label)
-        output_layout.addWidget(self.browse_output_btn)
-        output_layout.addStretch()
-        
-        options_layout.addLayout(output_layout)
-        layout.addWidget(options_group)
+        layout.addWidget(safety_group)
         
         # Progress section
         progress_group = QGroupBox("Processing Progress")
@@ -150,28 +154,18 @@ class ProcessingControlWidget(QWidget):
         # Connect signals
         self.start_btn.clicked.connect(self.start_processing.emit)
         self.stop_btn.clicked.connect(self.stop_processing.emit)
-        self.output_dir_checkbox.toggled.connect(self.browse_output_btn.setEnabled)
-        self.browse_output_btn.clicked.connect(self._browse_output_directory)
-        
-        self.output_directory = None
     
     def _browse_output_directory(self):
         """Browse for output directory"""
         directory = QFileDialog.getExistingDirectory(
             self, 
             "Select Output Directory", 
-            "", 
+            self.output_dir_edit.text() or str(Path.cwd()), 
             QFileDialog.ShowDirsOnly
         )
         
         if directory:
-            self.output_directory = directory
-            self.output_dir_label.setText(directory)
-            self.output_dir_label.setStyleSheet("color: black;")
-        else:
-            self.output_directory = None
-            self.output_dir_label.setText("(Not selected)")
-            self.output_dir_label.setStyleSheet("color: gray; font-style: italic;")
+            self.output_dir_edit.setText(directory)
     
     def set_processing_state(self, is_processing: bool):
         """Update UI based on processing state"""
@@ -199,12 +193,10 @@ class ProcessingControlWidget(QWidget):
             self.file_counter_label.setText(f"Files: {current}/{total}")
     
     def get_output_options(self) -> Dict[str, any]:
-        """Get current output options"""
+        """Get current output options (always uses safe separate output)"""
+        output_dir = self.output_dir_edit.text().strip()
         return {
-            'backup_original': self.backup_checkbox.isChecked(),
-            'overwrite_existing': self.overwrite_checkbox.isChecked(),
-            'preserve_structure': self.preserve_structure_checkbox.isChecked(),
-            'output_directory': self.output_directory if self.output_dir_checkbox.isChecked() else None
+            'output_directory': output_dir if output_dir else None
         }
 
 
@@ -497,13 +489,44 @@ class MainWindow(QMainWindow):
         # Get output options
         output_options = self.processing_control.get_output_options()
         
+        # Prepare safe output structure and check for conflicts
+        try:
+            output_dir, file_mappings, conflicts = prepare_safe_output_structure(
+                selected_files, 
+                output_options.get('output_directory')
+            )
+        except Exception as e:
+            QMessageBox.critical(self, "Output Error", f"Failed to prepare output directory:\n{str(e)}")
+            return
+        
+        # Handle file conflicts if any
+        if conflicts:
+            resolution = FileConflictDialog.show_conflict_dialog(conflicts, self)
+            
+            if resolution == FileConflictDialog.CANCEL:
+                return
+            elif resolution == FileConflictDialog.OVERWRITE_ALL:
+                overwrite_all = True
+                skip_all = False
+            elif resolution == FileConflictDialog.SKIP_ALL:
+                overwrite_all = False
+                skip_all = True
+            else:
+                return  # Should not happen
+        else:
+            overwrite_all = False
+            skip_all = False
+        
         # Show processing estimation
         estimation = estimate_processing_time(selected_files)
         estimated_time = estimation['estimated_time_seconds']
         message = f"Ready to process {len(selected_files)} files.\n"
+        message += f"Output directory: {output_dir}\n"
         message += f"Estimated processing time: {estimated_time:.1f} seconds\n"
         if estimation['large_files']:
             message += f"Warning: {len(estimation['large_files'])} large files detected.\n"
+        if conflicts:
+            message += f"Note: {len(conflicts)} file conflicts will be handled as configured.\n"
         message += "\nProceed with processing?"
         
         reply = QMessageBox.question(self, "Start Processing", message, 
@@ -516,11 +539,15 @@ class MainWindow(QMainWindow):
             file_paths=selected_files,
             top_module_name=self.rules_editor.get_top_module_name(),
             masking_rules=self.rules_editor.get_rules(),
-            output_directory=output_options.get('output_directory'),
-            backup_original=output_options.get('backup_original', True),
-            overwrite_mode=output_options.get('overwrite_existing', False),
-            preserve_structure=output_options.get('preserve_structure', True)
+            output_directory=output_options.get('output_directory')
         )
+        
+        # Set conflict resolution strategy
+        if conflicts:
+            self.worker_thread.set_conflict_resolution(
+                overwrite_all=overwrite_all,
+                skip_all=skip_all
+            )
         
         # Update UI state
         self.processing_control.set_processing_state(True)

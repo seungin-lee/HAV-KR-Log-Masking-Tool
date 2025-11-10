@@ -41,13 +41,15 @@ class MaskingWorkerThread(QThread):
         self.top_module_name = ""
         self.masking_rules = []
         self.output_directory = None
-        self.backup_original = True
-        self.overwrite_mode = False
-        self.preserve_structure = True  # New option for structure preservation
+        self.overwrite_conflicts = False  # Whether to overwrite conflicting files
+        self.skip_conflicts = False      # Whether to skip conflicting files
+        self.overwrite_all = False       # Apply overwrite to all conflicts
+        self.skip_all = False           # Apply skip to all conflicts
         
-        # File structure management
+        # File structure management (always preserve structure)
         self.structure_manager = FileStructureManager()
         self.file_mappings = {}  # input -> output path mappings
+        self.conflict_files = []  # Files that have conflicts
         
         # Control flags
         self._is_running = False
@@ -55,36 +57,31 @@ class MaskingWorkerThread(QThread):
     
     def configure_task(self, file_paths: List[str], top_module_name: str, 
                       masking_rules: List[Dict[str, str]], 
-                      output_directory: str = None, 
-                      backup_original: bool = True,
-                      overwrite_mode: bool = False,
-                      preserve_structure: bool = True) -> None:
+                      output_directory: str = None) -> None:
         """
-        Configure the masking task parameters
+        Configure the masking task parameters (always uses safe separate output)
         
         Args:
             file_paths: List of file paths to process
             top_module_name: Top module name for hierarchy masking
             masking_rules: List of custom masking rules
-            output_directory: Output directory (None for in-place processing)
-            backup_original: Whether to create backup files
-            overwrite_mode: Whether to overwrite existing files
-            preserve_structure: Whether to preserve directory structure
+            output_directory: User-specified output directory (None for default)
         """
         self.file_paths = file_paths[:]  # Copy the list
         self.top_module_name = top_module_name
         self.masking_rules = masking_rules[:]  # Copy the list
-        self.output_directory = output_directory
-        self.backup_original = backup_original
-        self.overwrite_mode = overwrite_mode
-        self.preserve_structure = preserve_structure
         self._should_stop = False
         
-        # Prepare file mappings if output directory is specified
-        if self.output_directory:
-            self.file_mappings = self.structure_manager.prepare_file_mappings(
-                file_paths, output_directory, preserve_structure
-            )
+        # Always determine safe output directory (never modify originals)
+        self.output_directory = self.structure_manager.determine_output_directory(output_directory)
+        
+        # Always prepare file mappings with structure preservation
+        self.file_mappings = self.structure_manager.prepare_file_mappings(
+            file_paths, self.output_directory
+        )
+        
+        # Check for file conflicts
+        self.conflict_files = self.structure_manager.check_file_conflicts(self.file_mappings)
     
     def stop_processing(self) -> None:
         """
@@ -97,9 +94,29 @@ class MaskingWorkerThread(QThread):
         Check if the worker is currently processing
         
         Returns:
-            bool: True if currently processing files
+            bool: True if processing is active, False otherwise
         """
         return self._is_running
+    
+    def set_conflict_resolution(self, overwrite_all: bool = False, skip_all: bool = False) -> None:
+        """
+        Set how to handle file conflicts
+        
+        Args:
+            overwrite_all: If True, overwrite all conflicting files
+            skip_all: If True, skip all conflicting files
+        """
+        self.overwrite_all = overwrite_all
+        self.skip_all = skip_all
+    
+    def get_conflicts(self) -> List[str]:
+        """
+        Get list of files that have conflicts
+        
+        Returns:
+            List[str]: List of conflicting output file paths
+        """
+        return self.conflict_files[:]
     
     def run(self) -> None:
         """
@@ -160,15 +177,11 @@ class MaskingWorkerThread(QThread):
                         result = {
                             'success': True,
                             'skipped': True,
-                            'reason': 'Output file exists and overwrite is disabled'
+                            'reason': 'File skipped due to conflict resolution'
                         }
                     else:
-                        # Process the file
-                        result = masking_logic.process_file(
-                            input_path=file_path,
-                            output_path=output_path,
-                            backup_original=self.backup_original and output_path == file_path
-                        )
+                        # Process the file safely (never modify originals)
+                        result = self._process_file_safely(masking_logic, file_path, output_path)
                     
                     # Update statistics
                     if result.get('success', False):
@@ -220,30 +233,26 @@ class MaskingWorkerThread(QThread):
     
     def _determine_output_path(self, input_file_path: str) -> str:
         """
-        Determine the output file path based on configuration and structure preservation
+        Determine the output file path (always uses safe separate output)
         
         Args:
             input_file_path: Path to the input file
             
         Returns:
-            str: Output file path
+            str: Output file path (never same as input to protect originals)
         """
-        if self.output_directory:
-            # Use FileStructureManager for proper path mapping
-            if input_file_path in self.file_mappings:
-                return self.file_mappings[input_file_path]
-            else:
-                # Fallback: generate path on the fly
-                return self.structure_manager.generate_output_path(
-                    input_file_path, self.output_directory, self.preserve_structure
-                )
+        # Always use separate output directory (never modify originals)
+        if input_file_path in self.file_mappings:
+            return self.file_mappings[input_file_path]
         else:
-            # Overwrite original file
-            return input_file_path
+            # Fallback: generate path on the fly
+            return self.structure_manager.generate_output_path(
+                input_file_path, self.output_directory
+            )
     
     def _should_skip_file(self, output_path: str) -> bool:
         """
-        Check if a file should be skipped based on overwrite settings
+        Check if a file should be skipped based on conflict resolution settings
         
         Args:
             output_path: Path where the output would be written
@@ -251,11 +260,57 @@ class MaskingWorkerThread(QThread):
         Returns:
             bool: True if file should be skipped
         """
-        if not self.overwrite_mode and self.output_directory:
-            # Check if output file already exists when not in overwrite mode
-            return Path(output_path).exists()
+        if Path(output_path).exists():
+            # File exists - check resolution strategy
+            if self.skip_all:
+                return True
+            elif self.overwrite_all:
+                return False
+            elif output_path in self.conflict_files:
+                # Individual conflict - should have been resolved by user
+                return not self.overwrite_conflicts
         
         return False
+    
+    def _process_file_safely(self, masking_logic, input_path: str, output_path: str) -> dict:
+        """
+        Process a single file using safe atomic writing
+        
+        Args:
+            masking_logic: MaskingLogic instance
+            input_path: Input file path
+            output_path: Output file path
+            
+        Returns:
+            dict: Processing result
+        """
+        try:
+            # Read and process file content
+            result = masking_logic.process_file_content(input_path)
+            
+            if result.get('success', False):
+                # Write safely using FileStructureManager
+                write_success = self.structure_manager.safe_write_file(
+                    result.get('content', ''),
+                    output_path,
+                    overwrite=self.overwrite_all or (output_path not in self.conflict_files)
+                )
+                
+                if write_success:
+                    result['output_path'] = output_path
+                else:
+                    result['success'] = False
+                    result['error'] = f"Failed to write output file: {output_path}"
+            
+            return result
+            
+        except Exception as e:
+            return {
+                'success': False,
+                'error': f"Failed to process file safely: {str(e)}",
+                'processed_lines': 0,
+                'modified_lines': 0
+            }
 
 
 class ProgressReporter(QObject):
