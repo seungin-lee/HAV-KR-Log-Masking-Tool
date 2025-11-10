@@ -364,7 +364,8 @@ def validate_file_list(file_paths: List[str]) -> tuple[List[str], List[str]]:
             elif not path.is_file():
                 invalid_files.append(f"{file_path}: Not a regular file")
             elif not path.stat().st_size:
-                invalid_files.append(f"{file_path}: File is empty")
+                # Empty files are allowed - just add to valid files
+                valid_files.append(file_path)
             else:
                 # Try to read a small portion to check if it's accessible
                 try:

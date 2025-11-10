@@ -34,11 +34,14 @@ class FileStructureManager:
             str: Common root directory path
         """
         if not file_paths:
+            self.common_root = ""
             return ""
         
         if len(file_paths) == 1:
             # Single file - use its parent directory
-            return str(Path(file_paths[0]).parent)
+            common_root = str(Path(file_paths[0]).parent)
+            self.common_root = common_root
+            return common_root
         
         # Convert to Path objects
         paths = [Path(p).resolve() for p in file_paths]
@@ -102,6 +105,11 @@ class FileStructureManager:
         if self.common_root is None:
             # Calculate common root if not already done
             self.calculate_common_root([input_file])
+        
+        # Ensure common_root is not None before using it
+        if self.common_root is None:
+            # Fallback: use file's parent directory
+            self.common_root = str(Path(input_file).parent)
         
         relative_path = self.get_relative_path(input_file, self.common_root)
         output_path = output_dir_path / relative_path
