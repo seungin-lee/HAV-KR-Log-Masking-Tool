@@ -186,33 +186,6 @@ class RulesTableModel(QAbstractTableModel):
         return len(errors) == 0, errors
 
 
-# Import the new DiffViewWidget
-try:
-    from .diff_view_widget import DiffViewWidget
-except ImportError:
-    from diff_view_widget import DiffViewWidget
-
-# Use DiffViewWidget as PreviewWidget for backward compatibility
-class PreviewWidget(DiffViewWidget):
-    """
-    Enhanced preview widget using diff view for masking results
-    """
-    
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        # Connect the update button to parent's preview function
-        self.update_btn.clicked.connect(self._request_parent_update)
-    
-    def _request_parent_update(self):
-        """Request update from parent widget"""
-        if hasattr(self.parent(), '_update_preview'):
-            self.parent()._update_preview()
-    
-    def set_preview_text(self, original: str, masked: str):
-        """Set the preview text - backward compatibility method"""
-        self.set_preview_content(original, masked)
-
-
 class RulesEditor(QWidget):
     """
     Main rules editor widget with top module name setting and rules table
@@ -221,7 +194,6 @@ class RulesEditor(QWidget):
     # Signals
     rules_updated = pyqtSignal(list)  # Emitted when rules are changed
     top_module_changed = pyqtSignal(str)  # Emitted when top module name changes
-    preview_requested = pyqtSignal(str, str, list)  # (top_module, sample_text, rules)
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -245,10 +217,6 @@ class RulesEditor(QWidget):
         # Rules table section
         rules_section = self._create_rules_section()
         splitter.addWidget(rules_section)
-        
-        # Preview section
-        preview_section = self._create_preview_section()
-        splitter.addWidget(preview_section)
         
         # Set initial splitter sizes
         splitter.setSizes([150, 300, 200])
@@ -327,10 +295,7 @@ class RulesEditor(QWidget):
         
         return group_box
     
-    def _create_preview_section(self) -> QWidget:
-        """Create preview section"""
-        self.preview_widget = PreviewWidget()
-        return self.preview_widget
+
     
     def _connect_signals(self):
         """Connect widget signals"""
@@ -349,18 +314,11 @@ class RulesEditor(QWidget):
         
         # Rules model changes
         self.rules_model.rules_changed.connect(self._on_rules_changed)
-        
-        # Preview functionality - DiffViewWidget has update_btn and auto-updates
-        if hasattr(self.preview_widget, 'update_btn'):
-            self.preview_widget.update_btn.clicked.connect(self._update_preview)
-        if hasattr(self.preview_widget, 'input_text'):
-            self.preview_widget.input_text.textChanged.connect(self._update_preview)
     
     def _on_top_module_changed(self):
         """Handle top module name changes"""
         top_module = self.top_module_edit.text().strip()
         self.top_module_changed.emit(top_module)
-        self._update_preview()
     
     def _add_rule(self):
         """Add a new empty rule"""
@@ -437,16 +395,6 @@ class RulesEditor(QWidget):
         """Handle rules changes"""
         rules = self.rules_model.get_rules()
         self.rules_updated.emit(rules)
-        self._update_preview()
-    
-    def _update_preview(self):
-        """Update the masking preview"""
-        top_module = self.top_module_edit.text().strip()
-        sample_text = self.preview_widget.get_sample_text()  # Use the new method
-        rules = self.rules_model.get_rules()
-        
-        if sample_text:
-            self.preview_requested.emit(top_module, sample_text, rules)
     
     def set_top_module_name(self, name: str):
         """Set the top module name"""

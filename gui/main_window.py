@@ -29,6 +29,7 @@ from logic.file_structure_manager import prepare_safe_output_structure
 from .file_selector import FileSelector
 from .rules_editor import RulesEditor
 from .conflict_dialog import FileConflictDialog
+from .preview_window import PreviewWindow
 
 
 class ProcessingControlWidget(QWidget):
@@ -90,6 +91,25 @@ class ProcessingControlWidget(QWidget):
             }
         """)
         
+        self.preview_btn = QPushButton("Preview")
+        self.preview_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #2196F3;
+                color: white;
+                border: none;
+                padding: 10px 20px;
+                font-size: 14px;
+                font-weight: bold;
+                border-radius: 5px;
+            }
+            QPushButton:hover {
+                background-color: #1976D2;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+            }
+        """)
+        
         self.stop_btn = QPushButton("Stop Processing")
         self.stop_btn.setStyleSheet("""
             QPushButton {
@@ -111,6 +131,7 @@ class ProcessingControlWidget(QWidget):
         self.stop_btn.setEnabled(False)
         
         button_layout.addWidget(self.start_btn)
+        button_layout.addWidget(self.preview_btn)
         button_layout.addWidget(self.stop_btn)
         button_layout.addStretch()
         
@@ -387,11 +408,13 @@ class MainWindow(QMainWindow):
         # Rules editor changes
         self.rules_editor.rules_updated.connect(self._on_rules_updated)
         self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
-        self.rules_editor.preview_requested.connect(self._update_preview)
         
         # Processing control
         self.processing_control.start_processing.connect(self._start_processing)
         self.processing_control.stop_processing.connect(self._stop_processing)
+        
+        # Preview button
+        self.processing_control.preview_btn.clicked.connect(self._show_preview_window)
         
         # Worker thread signals
         self.worker_thread.progress_updated.connect(self._on_progress_updated)
@@ -438,23 +461,28 @@ class MainWindow(QMainWindow):
         """Handle top module name changes"""
         self.config_manager.top_module_name = top_module_name
     
-    def _update_preview(self, top_module: str, sample_text: str, rules: List[Dict[str, str]]):
-        """Update masking preview"""
-        if not top_module or not sample_text:
+    def _show_preview_window(self):
+        """Show the preview window"""
+        # Get selected files list
+        selected_files = self.file_selector.get_selected_files()
+        
+        if not selected_files:
+            QMessageBox.information(
+                self, 
+                "File Selection Required", 
+                "Please select files first to preview masking results."
+            )
             return
         
-        try:
-            # Create temporary masking logic for preview
-            masking_logic = MaskingLogic(top_module, rules)
-            original_lines, masked_lines = masking_logic.get_preview(sample_text, max_lines=10)
-            
-            # Update preview in rules editor
-            original_text = '\n'.join(original_lines)
-            masked_text = '\n'.join(masked_lines)
-            self.rules_editor.preview_widget.set_preview_text(original_text, masked_text)
-            
-        except Exception as e:
-            self.results_widget.add_result(f"Preview error: {str(e)}")
+        # Create and show Preview window
+        preview_window = PreviewWindow(
+            config_manager=self.config_manager,
+            selected_files=selected_files,
+            parent=self
+        )
+        
+        # Show as non-modal window (main window remains usable)
+        preview_window.show()
     
     def _start_processing(self):
         """Start the masking process"""
