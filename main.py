@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import QApplication, QMessageBox, QSplashScreen
 from PyQt5.QtCore import Qt, QTimer, QRect
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QFont, QColor, QPen, QLinearGradient
 from gui.main_window import MainWindow
+from app_info import AppInfo
 
 
 def create_splash_screen() -> QSplashScreen:
@@ -46,25 +47,26 @@ def create_splash_screen() -> QSplashScreen:
         QSplashScreen: Configured splash screen widget
     """
     # Load splash image
-    splash_image_path = os.path.join(current_dir, "gui", "splash.jpg")
+    splash_image_path = os.path.join(current_dir, AppInfo.SPLASH_IMAGE_PATH)
     
     if os.path.exists(splash_image_path):
         # Load image from file
         pixmap = QPixmap(splash_image_path)
         
         # Scale image if needed (maintain aspect ratio)
-        if pixmap.width() > 600 or pixmap.height() > 400:
-            pixmap = pixmap.scaled(600, 400, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        if pixmap.width() > AppInfo.SPLASH_WIDTH or pixmap.height() > AppInfo.SPLASH_HEIGHT:
+            pixmap = pixmap.scaled(AppInfo.SPLASH_WIDTH, AppInfo.SPLASH_HEIGHT, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         
         # Add text overlay on the image
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing)
         
-        # Application info (you can modify these values)
-        app_name = "HAV KR Log Masking Tool"
-        version = "v1.0.0"
-        author = "Seungin Lee"
-        email = "seungin.lee@siemens.com"
+        # Get application info from central location
+        splash_info = AppInfo.get_splash_info()
+        app_name = splash_info['app_name']
+        version = splash_info['version']
+        author = splash_info['author']
+        email = splash_info['email']
         
         # Semi-transparent background for text
         painter.fillRect(0, pixmap.height() - 80, pixmap.width(), 80, QColor(0, 0, 0, 128))
@@ -110,7 +112,7 @@ def create_splash_screen() -> QSplashScreen:
         painter.setFont(title_font)
         painter.setPen(Qt.darkBlue)
         title_rect = QRect(0, 80, pixmap.width(), 40)
-        painter.drawText(title_rect, Qt.AlignCenter, "HAV KR Log Masking Tool")
+        painter.drawText(title_rect, Qt.AlignCenter, AppInfo.APP_NAME)
         
         # Error message
         error_font = QFont("Arial", 10)
@@ -161,11 +163,11 @@ def setup_application() -> QApplication:
     # Create application
     app = QApplication(sys.argv)
     
-    # Set application metadata
-    app.setApplicationName("Log Masking Tool")
-    app.setApplicationVersion("1.0")
-    app.setOrganizationName("YourCompany")
-    app.setOrganizationDomain("yourcompany.com")
+    # Set application metadata from central config
+    app.setApplicationName(AppInfo.APP_NAME)
+    app.setApplicationVersion(AppInfo.APP_VERSION.replace('v', ''))  # Remove 'v' prefix for Qt
+    app.setOrganizationName(AppInfo.ORGANIZATION)
+    app.setOrganizationDomain(AppInfo.ORGANIZATION_DOMAIN)
     
     # Set application icon (you can replace this with an actual icon file)
     # app.setWindowIcon(QIcon("icon.ico"))

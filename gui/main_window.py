@@ -18,6 +18,10 @@ from PyQt5.QtGui import QIcon, QFont, QPixmap
 import os
 import sys
 from pathlib import Path
+
+# Add parent directory to path for imports
+sys.path.append(str(Path(__file__).parent.parent))
+from app_info import AppInfo
 from typing import List, Dict, Optional
 import time
 
@@ -299,9 +303,9 @@ class MainWindow(QMainWindow):
         self._load_initial_config()
         
         # Set window properties
-        self.setWindowTitle("Log Masking Tool")
-        self.setMinimumSize(1000, 700)
-        self.resize(1200, 800)
+        self.setWindowTitle(AppInfo.get_window_title())
+        self.setMinimumSize(AppInfo.MIN_WINDOW_WIDTH, AppInfo.MIN_WINDOW_HEIGHT)
+        self.resize(AppInfo.DEFAULT_WINDOW_WIDTH, AppInfo.DEFAULT_WINDOW_HEIGHT)
     
     def _setup_ui(self):
         """Set up the main user interface"""
@@ -701,11 +705,7 @@ class MainWindow(QMainWindow):
     
     def _show_about(self):
         """Show about dialog"""
-        QMessageBox.about(self, "About Log Masking Tool", 
-                         "Log Masking Tool v1.0\n\n"
-                         "A GUI tool for automatically masking sensitive information "
-                         "in log files, with special support for SoC hierarchy paths.\n\n"
-                         "Built with PyQt5 and Python.")
+        QMessageBox.about(self, f"About {AppInfo.APP_NAME}", AppInfo.get_about_text())
     
     def closeEvent(self, event):
         """Handle application close event"""
