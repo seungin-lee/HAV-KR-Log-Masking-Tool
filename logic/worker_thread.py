@@ -39,6 +39,7 @@ class MaskingWorkerThread(QThread):
         # Task configuration
         self.file_paths = []
         self.top_module_name = ""
+        self.hierarchy_delimiter = "."  # Default to dot delimiter
         self.masking_rules = []
         self.output_directory = None
         self.overwrite_conflicts = False  # Whether to overwrite conflicting files
@@ -57,6 +58,7 @@ class MaskingWorkerThread(QThread):
     
     def configure_task(self, file_paths: List[str], top_module_name: str, 
                       masking_rules: List[Dict[str, str]], 
+                      hierarchy_delimiter: str = ".",
                       output_directory: str = None) -> None:
         """
         Configure the masking task parameters (always uses safe separate output)
@@ -65,10 +67,12 @@ class MaskingWorkerThread(QThread):
             file_paths: List of file paths to process
             top_module_name: Top module name for hierarchy masking
             masking_rules: List of custom masking rules
+            hierarchy_delimiter: Hierarchy path delimiter ('.' or '/')
             output_directory: User-specified output directory (None for default)
         """
         self.file_paths = file_paths[:]  # Copy the list
         self.top_module_name = top_module_name
+        self.hierarchy_delimiter = hierarchy_delimiter
         self.masking_rules = masking_rules[:]  # Copy the list
         self._should_stop = False
         
@@ -134,7 +138,7 @@ class MaskingWorkerThread(QThread):
         
         try:
             # Initialize masking logic
-            masking_logic = MaskingLogic(self.top_module_name, self.masking_rules)
+            masking_logic = MaskingLogic(self.top_module_name, self.masking_rules, self.hierarchy_delimiter)
             
             # Validate configuration
             is_valid, errors = masking_logic.validate_configuration()

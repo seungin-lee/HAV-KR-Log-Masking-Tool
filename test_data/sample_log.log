@@ -5,7 +5,7 @@
 [2023-11-10 10:15:33] DEBUG: Initializing hdl_top module
 [2023-11-10 10:15:34] INFO: Signal hdl_top.cpu.alu.adder.carry_out = 1'b1
 [2023-11-10 10:15:35] WARNING: Signal hdl_top.cpu.cache.controller.hit_miss = 1'b0
-[2023-11-10 10:15:36] ERROR: Invalid data at hdl_top.memory.ddr_controller.bank_select.addr[31:0]
+[2023-11-10 10:15:36] ERROR: Invalid data at hdl_top.memory[0].ddr_controller.bank_select.addr[31:0]
 [2023-11-10 10:15:37] INFO: Testing signal hdl_top.io.uart.tx_data with secret_pattern_123
 [2023-11-10 10:15:38] DEBUG: hdl_top.cpu.pipeline.decode.instruction_reg updated
 [2023-11-10 10:15:39] INFO: Project codename: ALPHA_2024_SECURE

@@ -34,6 +34,7 @@ class ConfigManager:
         
         # Internal data storage
         self._top_module_name = ""
+        self._hierarchy_delimiter = "."  # Default to dot delimiter
         self._masking_rules = []  # List of {"pattern": str, "replacement": str}
         
         # Ensure config directory exists
@@ -52,6 +53,7 @@ class ConfigManager:
                     config_data = json.load(f)
                 
                 self._top_module_name = config_data.get('top_module_name', '')
+                self._hierarchy_delimiter = config_data.get('hierarchy_delimiter', '.')
                 self._masking_rules = config_data.get('masking_rules', [])
                 
                 print(f"Configuration loaded from {self.config_file}")
@@ -67,6 +69,7 @@ class ConfigManager:
         Create default configuration with sample values
         """
         self._top_module_name = "hdl_top"
+        self._hierarchy_delimiter = "."  # Default to dot delimiter
         self._masking_rules = [
             {"pattern": "project_alpha", "replacement": "PROJECT_***"},
             {"pattern": r"\b[A-Z]{2,}_\d{4}\b", "replacement": "CODE_****"}
@@ -79,6 +82,7 @@ class ConfigManager:
         """
         config_data = {
             'top_module_name': self._top_module_name,
+            'hierarchy_delimiter': self._hierarchy_delimiter,
             'masking_rules': self._masking_rules
         }
         
@@ -143,6 +147,24 @@ class ConfigManager:
             value: New top module name (e.g., "hdl_top", "tb_top")
         """
         self._top_module_name = value.strip()
+    
+    @property
+    def hierarchy_delimiter(self) -> str:
+        """Get the current hierarchy delimiter"""
+        return self._hierarchy_delimiter
+    
+    @hierarchy_delimiter.setter
+    def hierarchy_delimiter(self, value: str) -> None:
+        """
+        Set hierarchy delimiter (no automatic save - use save_config() explicitly)
+        
+        Args:
+            value: New delimiter ('.' or '/')
+        """
+        if value in ['.', '/']:
+            self._hierarchy_delimiter = value
+        else:
+            raise ValueError("Hierarchy delimiter must be '.' or '/'")
     
     def get_masking_rules(self) -> List[Dict[str, str]]:
         """
@@ -240,6 +262,7 @@ class ConfigManager:
         try:
             config_data = {
                 'top_module_name': self._top_module_name,
+                'hierarchy_delimiter': self._hierarchy_delimiter,
                 'masking_rules': self._masking_rules
             }
             

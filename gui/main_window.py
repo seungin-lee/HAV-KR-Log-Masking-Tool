@@ -418,6 +418,7 @@ class MainWindow(QMainWindow):
         # Rules editor changes
         self.rules_editor.rules_updated.connect(self._on_rules_updated)
         self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
+        self.rules_editor.delimiter_changed.connect(self._on_delimiter_changed)
         self.rules_editor.load_config_requested.connect(self._load_config_file)
         self.rules_editor.save_config_requested.connect(self._save_config)
         
@@ -439,16 +440,21 @@ class MainWindow(QMainWindow):
         # Temporarily disconnect signals to avoid excessive saves during initialization
         self.rules_editor.top_module_changed.disconnect()
         self.rules_editor.rules_updated.disconnect()
+        self.rules_editor.delimiter_changed.disconnect()
         
         try:
             # Load top module name
             self.rules_editor.set_top_module_name(self.config_manager.top_module_name)
+            
+            # Load hierarchy delimiter
+            self.rules_editor.set_hierarchy_delimiter(self.config_manager.hierarchy_delimiter)
             
             # Load masking rules
             self.rules_editor.set_rules(self.config_manager.get_masking_rules())
         finally:
             # Reconnect signals
             self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
+            self.rules_editor.delimiter_changed.connect(self._on_delimiter_changed)
             self.rules_editor.rules_updated.connect(self._on_rules_updated)
     
     def _on_file_selection_changed(self, selected_files: List[str]):
@@ -472,6 +478,10 @@ class MainWindow(QMainWindow):
     def _on_top_module_changed(self, top_module_name: str):
         """Handle top module name changes (in memory only - no auto save)"""
         self.config_manager.top_module_name = top_module_name
+    
+    def _on_delimiter_changed(self, delimiter: str):
+        """Handle hierarchy delimiter changes (in memory only - no auto save)"""
+        self.config_manager.hierarchy_delimiter = delimiter
     
     def _show_preview_window(self):
         """Show the preview window"""
@@ -596,6 +606,7 @@ class MainWindow(QMainWindow):
             file_paths=selected_files,
             top_module_name=self.rules_editor.get_top_module_name(),
             masking_rules=self.rules_editor.get_rules(),
+            hierarchy_delimiter=self.rules_editor.get_hierarchy_delimiter(),
             output_directory=output_options.get('output_directory')
         )
         

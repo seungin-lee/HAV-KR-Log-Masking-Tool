@@ -8,7 +8,7 @@ and setting the top module name for SoC hierarchy path masking.
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, 
                             QPushButton, QTableView, QAbstractItemView, QMessageBox, 
                             QHeaderView, QGroupBox, QFormLayout, QTextEdit, 
-                            QSplitter, QFrame)
+                            QSplitter, QFrame, QComboBox)
 from PyQt5.QtCore import (Qt, QAbstractTableModel, QModelIndex, pyqtSignal, 
                          QVariant)
 from PyQt5.QtGui import QFont, QIcon
@@ -194,6 +194,7 @@ class RulesEditor(QWidget):
     # Signals
     rules_updated = pyqtSignal(list)  # Emitted when rules are changed
     top_module_changed = pyqtSignal(str)  # Emitted when top module name changes
+    delimiter_changed = pyqtSignal(str)  # Emitted when hierarchy delimiter changes
     load_config_requested = pyqtSignal()  # Emitted when load button is clicked
     save_config_requested = pyqtSignal()  # Emitted when save button is clicked
     
@@ -233,6 +234,13 @@ class RulesEditor(QWidget):
         self.top_module_edit.setPlaceholderText("e.g., hdl_top, tb_top, tbench_top")
         self.top_module_edit.setToolTip("Enter the top module name for hierarchy path masking")
         layout.addRow("Top Module Name:", self.top_module_edit)
+        
+        # Hierarchy delimiter selection
+        self.delimiter_combo = QComboBox()
+        self.delimiter_combo.addItem(". (Dot)", ".")
+        self.delimiter_combo.addItem("/ (Slash)", "/")
+        self.delimiter_combo.setToolTip("Select the delimiter used in hierarchy paths")
+        layout.addRow("Path Delimiter:", self.delimiter_combo)
         
         # Explanation label
         explanation = QLabel("The top module name is used to identify SoC hierarchy paths.\n"
@@ -311,6 +319,9 @@ class RulesEditor(QWidget):
         # Top module name changes
         self.top_module_edit.textChanged.connect(self._on_top_module_changed)
         
+        # Delimiter changes
+        self.delimiter_combo.currentTextChanged.connect(self._on_delimiter_changed)
+        
         # Rules table buttons
         self.add_rule_btn.clicked.connect(self._add_rule)
         self.remove_rule_btn.clicked.connect(self._remove_selected_rules)
@@ -330,6 +341,12 @@ class RulesEditor(QWidget):
         """Handle top module name changes"""
         top_module = self.top_module_edit.text().strip()
         self.top_module_changed.emit(top_module)
+    
+    def _on_delimiter_changed(self):
+        """Handle delimiter selection changes"""
+        delimiter = self.delimiter_combo.currentData()
+        if delimiter:
+            self.delimiter_changed.emit(delimiter)
     
     def _add_rule(self):
         """Add a new empty rule"""
@@ -422,6 +439,16 @@ class RulesEditor(QWidget):
     def get_top_module_name(self) -> str:
         """Get the current top module name"""
         return self.top_module_edit.text().strip()
+    
+    def set_hierarchy_delimiter(self, delimiter: str):
+        """Set the hierarchy delimiter"""
+        index = self.delimiter_combo.findData(delimiter)
+        if index >= 0:
+            self.delimiter_combo.setCurrentIndex(index)
+    
+    def get_hierarchy_delimiter(self) -> str:
+        """Get the current hierarchy delimiter"""
+        return self.delimiter_combo.currentData() or "."
     
     def set_rules(self, rules: List[Dict[str, str]]):
         """Set the masking rules"""

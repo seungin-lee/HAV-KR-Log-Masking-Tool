@@ -20,16 +20,18 @@ class MaskingLogic:
     Core masking logic implementation for SoC hierarchy paths and custom rules
     """
     
-    def __init__(self, top_module_name: str, masking_rules: List[Dict[str, str]]):
+    def __init__(self, top_module_name: str, masking_rules: List[Dict[str, str]], hierarchy_delimiter: str = '.'):
         """
         Initialize MaskingLogic with configuration
         
         Args:
             top_module_name: Top module name for hierarchy path masking
             masking_rules: List of custom masking rules with 'pattern' and 'replacement' keys
+            hierarchy_delimiter: Delimiter for hierarchy paths ('.' or '/')
         """
         self.top_module_name = top_module_name
         self.masking_rules = masking_rules
+        self.hierarchy_delimiter = hierarchy_delimiter
         
         # Compile regex patterns for efficiency
         self._compile_patterns()
@@ -38,11 +40,21 @@ class MaskingLogic:
         """
         Pre-compile regex patterns for better performance
         """
-        # Pattern for detecting SoC hierarchy paths
-        # Matches: top_module.path1.path2.signal_name
+        # Pattern for detecting SoC hierarchy paths with dynamic delimiter
+        # Supports both '.' and '/' delimiters
+        # Supports module indices like [0], [1] and signal bit ranges like [7:0], [15]
         escaped_top = re.escape(self.top_module_name)
+        escaped_delimiter = re.escape(self.hierarchy_delimiter)
+        
+        # Pattern matches: 
+        # - Module names with optional indices: cpu, port[0], memory[1]
+        # - Signal names with optional bit ranges: data[7:0], addr[15], clk
+        # Full pattern: top_module<delim>module1[optional_idx]<delim>...signal[optional_range]
+        module_element = r'[a-zA-Z_][a-zA-Z0-9_]*(?:\[[0-9]+\])?'  # module with optional index
+        signal_element = r'[a-zA-Z_][a-zA-Z0-9_]*(?:\[(?:[0-9]+(?::[0-9]+)?|[0-9]+)\])?'  # signal with optional bit range
+        
         self.hierarchy_pattern = re.compile(
-            rf'\b{escaped_top}\.([a-zA-Z_][a-zA-Z0-9_]*\.)+[a-zA-Z_][a-zA-Z0-9_]*\b'
+            rf'\b{escaped_top}{escaped_delimiter}(?:{module_element}{escaped_delimiter})+{signal_element}\b'
         )
         
         # Compile custom rule patterns
@@ -58,22 +70,27 @@ class MaskingLogic:
             except re.error as e:
                 print(f"Invalid regex pattern '{rule['pattern']}': {e}")
     
-    def mask_hierarchy_path(self, line: str, delimiter: str = '.') -> str:
+    def mask_hierarchy_path(self, line: str) -> str:
         """
         Mask SoC hierarchy paths in a line
         
-        Preserves Top module and Leaf signal names, masks middle path elements
-        Example: hdl_top.a.b.c.d -> hdl_top.*.*.*.d
+        Preserves Top module and Leaf signal names, masks middle path elements.
+        Handles module indices (port[0]) and signal bit ranges (data[7:0]) correctly.
+        
+        Examples:
+        - Dot delimiter: hdl_top.cpu.alu.adder_unit.sum_result[31:0] -> hdl_top.*.*.*.sum_result[31:0]
+        - Generate modules: tb_dut.port[0].segment.address_signal -> tb_dut.*.*.address_signal
+        - Slash delimiter: hdl_top/memory[0]/controller/addr_bus[15:0] -> hdl_top/*/*/addr_bus[15:0]
         
         Args:
             line: Input line to process
-            delimiter: Path delimiter (default: '.')
             
         Returns:
             Line with hierarchy paths masked
         """
         def mask_path(match):
             full_path = match.group(0)
+            delimiter = self.hierarchy_delimiter
             path_elements = full_path.split(delimiter)
             
             if len(path_elements) < 3:
@@ -81,14 +98,15 @@ class MaskingLogic:
                 return full_path
             
             # Extract Top, middle elements, and Leaf
-            top = path_elements[0]
-            leaf = path_elements[-1]
+            top = path_elements[0]  # Always preserve top module
+            leaf = path_elements[-1]  # Always preserve leaf signal (with bit ranges)
             middle_count = len(path_elements) - 2
             
-            # Create masked middle elements
+            # Create masked middle elements - all middle modules become '*'
+            # This includes modules with indices like port[0] -> *
             masked_middle = ['*'] * middle_count
             
-            # Reconstruct path
+            # Reconstruct path with same delimiter
             masked_path = delimiter.join([top] + masked_middle + [leaf])
             return masked_path
         
