@@ -114,6 +114,36 @@ class FileSelectionModel(QFileSystemModel):
     def clear_all_states(self) -> None:
         """Clear all checked states"""
         self._checked_states.clear()
+    
+    def check_folder_recursively(self, folder_path: str) -> None:
+        """Check all files in a folder recursively"""
+        from pathlib import Path
+        
+        # Use pathlib to recursively check all files
+        folder_path_obj = Path(folder_path)
+        if folder_path_obj.exists() and folder_path_obj.is_dir():
+            # Check the folder itself
+            self._checked_states[folder_path] = True
+            
+            # Recursively check all files and subdirectories
+            for item in folder_path_obj.rglob('*'):
+                self._checked_states[str(item)] = True
+            
+            # Emit signal for the folder to refresh the view
+            folder_index = self.index(folder_path)
+            if folder_index.isValid():
+                self.dataChanged.emit(folder_index, folder_index, [Qt.CheckStateRole])
+                # Also emit for any visible children
+                self._emit_data_changed_for_children(folder_index)
+    
+    def _emit_data_changed_for_children(self, parent_index: QModelIndex) -> None:
+        """Emit data changed signal for all children to refresh checkboxes"""
+        for row in range(self.rowCount(parent_index)):
+            child_index = self.index(row, 0, parent_index)
+            if child_index.isValid():
+                self.dataChanged.emit(child_index, child_index, [Qt.CheckStateRole])
+                if self.isDir(child_index):
+                    self._emit_data_changed_for_children(child_index)
 
 
 class FileSelector(QWidget):
@@ -336,6 +366,10 @@ class FileSelector(QWidget):
             self.tree_view.setRootIndex(QModelIndex())
         
         self.current_root_indices.append(root_index)
+        
+        # Auto-select all files in the added folder (with slight delay to ensure model is ready)
+        QTimer.singleShot(100, lambda: self.file_model.check_folder_recursively(folder_path))
+        
         self._hide_empty_state()
         self._update_selection_summary()
     
