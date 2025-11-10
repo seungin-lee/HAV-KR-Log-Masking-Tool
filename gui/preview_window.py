@@ -336,6 +336,14 @@ class PreviewWindow(QDialog):
     def setup_ui(self):
         """Setup UI components"""
         self.setWindowTitle("Masking Preview")
+        
+        # Enable all window buttons (minimize, maximize, close) and make it resizable
+        self.setWindowFlags(Qt.Window | Qt.WindowMinimizeButtonHint | 
+                           Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint)
+        
+        # Allow window to be resizable
+        self.setSizeGripEnabled(True)
+        
         self.setMinimumSize(1000, 600)
         self.resize(1200, 800)
         
