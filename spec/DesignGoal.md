@@ -16,7 +16,14 @@
 
 * **높은 정확도:** 정규표현식(Regex) 기반의 규칙 정의를 통해 99% 이상의 민감 정보 탐지 및 마스킹 정확도를 보장합니다.  
 * **처리 속도:** 대용량 로그 파일(수백 MB \~ 수 GB)을 처리할 수 있는 효율적인 파일 I/O 및 마스킹 로직을 구현합니다.  
-* **유연성**: 마스킹 하고자 하는 SoC hierarchy path의 경우, Top 모듈 name과 leaf signal을 제외한 나머지 중간 경로를 **경로 개수만큼** \*로 마스킹 합니다. (e.g. hdl\_top.a.b.c.d는 hdl\_top.\*.\*.\*.d가 되도록 구현)  
+* **유연성**: 마스킹 하고자 하는 SoC hierarchy path의 경우, Top 모듈 name과 leaf signal을 제외한 나머지 중간 경로를 **경로 개수만큼** \*로 마스킹 합니다.  
+  * **Delimiter 지원**: 경로 구분자로 `.` (dot) 또는 `/` (slash)를 선택할 수 있습니다.  
+  * **예시**: 
+    * Dot delimiter: `hdl_top.cpu.alu.adder.signal[7:0]` → `hdl_top.*.*.*.signal[7:0]`
+    * Slash delimiter: `hdl_top/cpu/alu/adder/signal[7:0]` → `hdl_top/*/*/*/*/signal[7:0]`
+  * **특수문자 처리**: 
+    * **모듈 경로의 인덱스**: Generate 문으로 생성된 모듈 인스턴스의 인덱스(`[0]`, `[1]` 등)는 해당 모듈과 함께 마스킹됩니다.
+    * **신호명의 특수문자**: 최종 신호명(Leaf)에 포함된 비트 범위(`[7:0]`), 인덱스(`[15]`) 등은 보존됩니다.
   * 이때 Top module name은 고객 마다 다를 수 있으므로 GUI를 통해 따로 지정할 수 있도록 합니다. (e.g. hdl\_top, tb\_top, tbench\_top)  
 * **추가 마스킹:** signal path를 제외하고 추가로 마스킹 하고 싶은 단어가 있을 경우, GUI의 'Add' 버튼을 통해 추가할 수 있습니다.  
   * 이때 마스킹 후에 표시될 내용도 사용자가 지정할 수 있습니다.
@@ -57,14 +64,22 @@
 
 마스킹 로직은 단순 치환이 아닌, Top 모듈 이름 지정 및 경로 요소 개수 유지를 보장하는 커스텀 기능을 구현해야 합니다.
 
-* **사용자 입력:** GUI를 통해 Top 모듈 이름(hdl\_top 등)을 필수로 입력받습니다.  
+* **사용자 입력:** GUI를 통해 Top 모듈 이름(hdl\_top 등)과 경로 구분자(delimiter)를 필수로 입력받습니다.  
+* **Delimiter 설정:** 사용자가 `.` (dot) 또는 `/` (slash) 중 하나를 선택할 수 있습니다.
 * **처리 단계:**  
-  1. 로그 라인에서 Hierarchy Path를 정규식으로 탐지합니다.  
-  2. 탐지된 Path를 경로 구분자(., / 등)로 분할합니다.  
-  3. 첫 번째 요소(Top)와 마지막 요소(Leaf)를 보존합니다.  
-  4. 중간 요소 개수(N)만큼 \*를 생성합니다.  
-  5. 결과: \[Top\].\[\*\] x N.\[Leaf\] 형태로 재결합합니다.  
-  * **예시:** hdl\_top.a.b.c.d (Top: hdl\_top, Leaf: d, 중간 3개) $\\rightarrow$ hdl\_top.\*.\*.\*.d
+  1. 로그 라인에서 지정된 Top Module Name으로 시작하는 Hierarchy Path를 정규식으로 탐지합니다.  
+  2. 탐지된 Path를 사용자가 선택한 경로 구분자로 분할합니다.  
+  3. 첫 번째 요소(Top Module)와 마지막 요소(Leaf Signal)를 보존합니다.  
+  4. 중간 요소 개수(N)만큼 마스킹 문자(`*`)를 생성합니다.  
+  5. 결과를 동일한 구분자로 재결합합니다: [Top].[*] x N.[Leaf] 또는 [Top]/[*] x N/[Leaf]  
+* **특수문자 처리:** 
+  * Delimiter가 아닌 모든 문자(`[`, `]`, `:`, `(`, `)`, 숫자, 알파벳 등)는 신호명의 일부로 취급
+  * 신호명에 포함된 비트 범위 표기(`[7:0]`), 인덱스(`[15]`) 등을 완전히 보존
+* **예시:**
+  * **일반 경로**: `hdl_top.cpu.alu.adder_unit.sum_result[31:0]` → `hdl_top.*.*.*.sum_result[31:0]`
+  * **Generate 모듈**: `tb_dut.port[0].segment.address_signal` → `tb_dut.*.*.address_signal`
+  * **Generate + 신호 인덱스**: `tb_dut.memory[1].bank[0].data[7:0]` → `tb_dut.*.*.data[7:0]`
+  * **Slash delimiter**: `hdl_top/memory[0]/controller/addr_bus[15:0]` → `hdl_top/*/*/addr_bus[15:0]`
 
 #### **4.3.3. 동적 마스킹 규칙 관리 로직**
 
