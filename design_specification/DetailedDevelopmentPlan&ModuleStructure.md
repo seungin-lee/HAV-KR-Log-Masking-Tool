@@ -78,6 +78,8 @@
 | **변경 라인 하이라이팅** | QTextCharFormat + QSyntaxHighlighter 활용 | 1\. 마스킹된 라인은 배경색 변경 (예: 연한 노란색) 2\. 변경된 텍스트는 굵은 글씨 또는 다른 색상으로 표시 3\. 실시간 하이라이팅 업데이트 |
 | **동기화 스크롤** | QScrollBar 시그널 연결 | 1\. 좌우 QTextEdit의 수직 스크롤바를 서로 연결 2\. 한쪽 스크롤 시 다른 쪽도 동일 위치로 이동 3\. 마우스 휠 및 키보드 스크롤 모두 동기화 |
 | **실시간 규칙 반영** | MainWindow와의 데이터 공유 | 1\. ConfigManager 인스턴스 공유로 최신 규칙 반영 2\. 'Preview Update' 버튼 클릭 시 MaskingLogic.get\_preview() 호출 3\. 규칙 변경 시 자동 알림 및 재적용 옵션 제공 |
+| **변경사항 통계 표시** | QLabel을 통한 변경 요약 정보 표시 | 1\. 'Preview Update' 버튼 클릭 후 변경된 라인 수를 계산하여 표시 (예: "23 lines changed") 2\. 변경사항이 없을 경우 "No changes detected" 메시지 표시 3\. 에러 발생 시 "Preview failed: [error message]" 표시 4\. 통계 정보는 미리보기 창 상단에 눈에 띄게 배치 |
+| **변경사항 네비게이션** | 이전/다음 버튼을 통한 변경 라인 빠른 이동 | 1\. "Previous Change" 및 "Next Change" 버튼 제공 2\. 버튼 클릭 시 변경된 다음/이전 라인으로 자동 스크롤 이동 3\. 현재 변경사항 위치 표시 (예: "Change 5 of 23") 4\. 마지막/첫 번째 변경사항에서 순환 이동 또는 비활성화 5\. 키보드 단축키 지원 (F3: Next, Shift+F3: Previous) 6\. 이동 시 해당 라인을 화면 중앙에 위치시키고 잠시 하이라이팅 강화 |
 
 ### **4.3.4. 동적 마스킹 규칙 관리 (gui/rules\_editor.py & config/config\_manager.py)**
 

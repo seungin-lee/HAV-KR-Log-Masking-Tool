@@ -16,10 +16,10 @@ from PyQt5.QtCore import Qt, pyqtSignal, QThread, pyqtSlot, QSize
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QSplitter, QTextEdit, QFileDialog, QMessageBox,
-    QProgressBar, QFrame, QWidget, QGroupBox, QApplication
+    QProgressBar, QFrame, QWidget, QGroupBox, QApplication, QShortcut
 )
 from PyQt5.QtGui import (QFont, QTextCharFormat, QColor, QTextCursor, 
-                        QPainter, QFontMetrics)
+                        QPainter, QFontMetrics, QKeySequence)
 
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -65,21 +65,38 @@ class FixedHeightComboBox(QComboBox):
             parent_widget = parent_widget.parent()
         
         if popup_container:
+            self.popup_container = popup_container  # Store reference
             popup_container.setFixedHeight(max_height + 10)  # Small extra for borders
             popup_container.setMaximumHeight(max_height + 10)
             
             # Position popup correctly below the combo box
-            combo_rect = self.rect()
-            popup_pos = self.mapToGlobal(combo_rect.bottomLeft())
-            popup_container.move(popup_pos)
+            self._position_popup()
             
             # Set popup width to match combo box width
             popup_container.setFixedWidth(self.width())
+            
+            # Connect scroll events to maintain position
+            scrollbar = self.view().verticalScrollBar()
+            if scrollbar:
+                scrollbar.valueChanged.connect(self._position_popup)
+                scrollbar.sliderMoved.connect(self._position_popup)
+    
+    def _position_popup(self):
+        """Position popup correctly below the combo box"""
+        if self.popup_container and self.popup_container.isVisible():
+            combo_rect = self.rect()
+            popup_pos = self.mapToGlobal(combo_rect.bottomLeft())
+            self.popup_container.move(popup_pos)
     
     def setMaxVisibleItems(self, count):
         """Set maximum visible items"""
         self.max_visible_items = count
         super().setMaxVisibleItems(count)
+    
+    def hidePopup(self):
+        """Override hidePopup to clean up references"""
+        super().hidePopup()
+        self.popup_container = None
 
 
 class LineNumberArea(QWidget):
@@ -128,8 +145,12 @@ class DiffTextEdit(QTextEdit):
             'removed': QColor(255, 200, 200),   # Light red
             'changed': QColor(255, 255, 200),   # Light yellow
             'normal': QColor(255, 255, 255),    # White
-            'line_number': QColor(128, 128, 128) # Gray
+            'line_number': QColor(128, 128, 128), # Gray
+            'highlight': QColor(255, 255, 150)   # Bright yellow for highlighting
         }
+        
+        # For temporary highlighting
+        self.highlight_timer = None
         
     def lineNumberAreaWidth(self):
         """Calculate width needed for line number area"""
@@ -218,11 +239,102 @@ class DiffTextEdit(QTextEdit):
             
             cursor.setCharFormat(char_format)
             cursor.insertText(line + '\n')
+    
+    def highlight_line(self, line_number: int, duration_ms: int = 1500):
+        """Temporarily highlight a specific line using extra selections"""
+        try:
+            # Clear any existing highlights first
+            self.remove_highlight()
+            
+            # Scroll to the line first
+            self.scroll_to_line_centered(line_number)
+            
+            # Get the block for this line
+            block = self.document().findBlockByLineNumber(line_number - 1)
+            if not block.isValid():
+                return
+            
+            # Create cursor for the line
+            cursor = QTextCursor(block)
+            cursor.select(QTextCursor.LineUnderCursor)
+            
+            # Create extra selection for highlighting
+            from PyQt5.QtWidgets import QTextEdit
+            selection = QTextEdit.ExtraSelection()
+            selection.format.setBackground(self.colors['highlight'])
+            selection.cursor = cursor
+            
+            # Apply the extra selection
+            self.setExtraSelections([selection])
+            
+            # Remove highlight after duration
+            if hasattr(self, 'highlight_timer') and self.highlight_timer:
+                self.highlight_timer.stop()
+            
+            from PyQt5.QtCore import QTimer
+            self.highlight_timer = QTimer(self)
+            self.highlight_timer.timeout.connect(self.remove_highlight)
+            self.highlight_timer.setSingleShot(True)
+            self.highlight_timer.start(duration_ms)
+            
+        except Exception as e:
+            print(f"Error highlighting line {line_number}: {e}")
+    
+    def remove_highlight(self):
+        """Remove highlight by clearing extra selections"""
+        try:
+            # Clear all extra selections
+            self.setExtraSelections([])
+            # Stop timer if running
+            if hasattr(self, 'highlight_timer') and self.highlight_timer:
+                self.highlight_timer.stop()
+        except Exception as e:
+            print(f"Error removing highlight: {e}")
+    
+    def scroll_to_line_centered(self, line_number: int):
+        """Scroll to a specific line and center it in the viewport"""
+        try:
+            # Get the block for this line (0-based)
+            block = self.document().findBlockByLineNumber(line_number - 1)
+            if not block.isValid():
+                return
+            
+            # Create cursor and move to the block
+            cursor = QTextCursor(block)
+            self.setTextCursor(cursor)
+            
+            # Get viewport height and calculate center position
+            viewport_height = self.viewport().height()
+            line_height = self.fontMetrics().height()
+            
+            # Calculate the position to center the line
+            target_position = max(0, cursor.position())
+            
+            # Move to the line and ensure it's visible
+            self.setTextCursor(cursor)
+            self.ensureCursorVisible()
+            
+            # Try to center it by scrolling
+            scrollbar = self.verticalScrollBar()
+            current_value = scrollbar.value()
+            
+            # Calculate offset to center the line
+            lines_to_center = viewport_height // (2 * line_height)
+            center_offset = lines_to_center * line_height
+            
+            # Adjust scroll position
+            new_value = max(0, current_value - center_offset + line_height)
+            scrollbar.setValue(new_value)
+            
+        except Exception as e:
+            print(f"Error scrolling to line {line_number}: {e}")
+            # Fallback to basic scrolling
+            self.ensureCursorVisible()
 
 
 class PreviewWorker(QThread):
     """Worker thread for processing preview"""
-    preview_ready = pyqtSignal(str, str)  # original_text, masked_text
+    preview_ready = pyqtSignal(str, str, list)  # original_text, masked_text, changed_line_numbers
     error_occurred = pyqtSignal(str)
     
     def __init__(self, file_path: str, config_manager: ConfigManager):
@@ -251,18 +363,28 @@ class PreviewWorker(QThread):
             lines = content.split('\n')
             original_lines = []
             masked_lines = []
+            changed_line_numbers = []
             
-            for line in lines:
+            for line_num, line in enumerate(lines, 1):
                 original_lines.append(line)
                 masked_line_result = masking_logic.process_line(line)
                 # process_line returns (masked_line, is_modified)
-                masked_line = masked_line_result[0] if isinstance(masked_line_result, tuple) else masked_line_result
+                if isinstance(masked_line_result, tuple):
+                    masked_line, is_modified = masked_line_result
+                    if is_modified:
+                        changed_line_numbers.append(line_num)
+                else:
+                    masked_line = masked_line_result
+                    # Check if line was changed by comparing
+                    if line != masked_line:
+                        changed_line_numbers.append(line_num)
+                
                 masked_lines.append(masked_line)
             
             original_text = '\n'.join(original_lines)
             masked_text = '\n'.join(masked_lines)
             
-            self.preview_ready.emit(original_text, masked_text)
+            self.preview_ready.emit(original_text, masked_text, changed_line_numbers)
             
         except Exception as e:
             self.error_occurred.emit(f"Error generating preview: {str(e)}")
@@ -347,17 +469,24 @@ class FileComparisonWidget(QWidget):
             lambda value: original_h_scrollbar.setValue(value) if original_h_scrollbar.value() != value else None
         )
     
+
+    
     def set_content(self, original_text: str, masked_text: str):
-        """Set text content for comparison"""
+        """Set text content for comparison with diff highlighting"""
+        # Parse text into lines
         original_lines = original_text.split('\n')
         masked_lines = masked_text.split('\n')
         
-        # Generate line types for highlighting
+        # Create line type arrays for diff highlighting
         original_line_types = []
         masked_line_types = []
         
-        for orig, masked in zip(original_lines, masked_lines):
-            if orig != masked:
+        # Compare lines to identify changes
+        for i in range(max(len(original_lines), len(masked_lines))):
+            orig_line = original_lines[i] if i < len(original_lines) else ""
+            masked_line = masked_lines[i] if i < len(masked_lines) else ""
+            
+            if orig_line != masked_line:
                 original_line_types.append('removed')
                 masked_line_types.append('added')
             else:
@@ -383,8 +512,13 @@ class PreviewWindow(QDialog):
         self.selected_files = selected_files or []
         self.preview_worker = None
         
+        # Navigation state
+        self.changed_line_numbers = []
+        self.current_change_index = -1
+        
         self.setup_ui()
         self.setup_connections()
+        self.setup_shortcuts()
         self.populate_file_list()
         
     def setup_ui(self):
@@ -441,9 +575,68 @@ class PreviewWindow(QDialog):
         """)
         file_selection_layout.addWidget(self.preview_btn)
         
+        # Add navigation controls to the same line
+        separator = QFrame()
+        separator.setFrameStyle(QFrame.VLine)
+        separator.setStyleSheet("color: #ccc;")
+        file_selection_layout.addWidget(separator)
+        
+        self.prev_btn = QPushButton("◀ Prev")
+        self.prev_btn.setEnabled(False)
+        self.prev_btn.clicked.connect(self.go_to_previous_change)
+        self.prev_btn.setStyleSheet("""
+            QPushButton {
+                padding: 6px 12px;
+                border: 1px solid #ccc;
+                border-radius: 3px;
+                background: #f8f9fa;
+            }
+            QPushButton:hover {
+                background: #e9ecef;
+            }
+            QPushButton:disabled {
+                background: #e9ecef;
+                color: #999;
+            }
+        """)
+        file_selection_layout.addWidget(self.prev_btn)
+        
+        self.next_btn = QPushButton("Next ▶")
+        self.next_btn.setEnabled(False)
+        self.next_btn.clicked.connect(self.go_to_next_change)
+        self.next_btn.setStyleSheet("""
+            QPushButton {
+                padding: 6px 12px;
+                border: 1px solid #ccc;
+                border-radius: 3px;
+                background: #f8f9fa;
+            }
+            QPushButton:hover {
+                background: #e9ecef;
+            }
+            QPushButton:disabled {
+                background: #e9ecef;
+                color: #999;
+            }
+        """)
+        file_selection_layout.addWidget(self.next_btn)
+        
         file_selection_layout.addStretch()
         
         layout.addLayout(file_selection_layout)
+        
+        # Statistics line below combo box
+        self.main_status_label = QLabel("Select a file and click 'Update Preview'")
+        self.main_status_label.setFont(QFont("Arial", 8))
+        self.main_status_label.setStyleSheet("""
+            color: #666666; 
+            padding: 2px 4px; 
+            border-bottom: 1px solid #e0e0e0;
+            max-height: 20px;
+            min-height: 16px;
+        """)
+        self.main_status_label.setMaximumHeight(20)
+        layout.addWidget(self.main_status_label)
         
         # Progress bar
         self.progress_bar = QProgressBar()
@@ -467,7 +660,60 @@ class PreviewWindow(QDialog):
         """Connect signals"""
         self.browse_btn.clicked.connect(self.browse_file)
         self.preview_btn.clicked.connect(self.update_preview)
+        self.prev_btn.clicked.connect(self.go_to_previous_change)
+        self.next_btn.clicked.connect(self.go_to_next_change)
         self.close_btn.clicked.connect(self.close)
+    
+    def setup_shortcuts(self):
+        """Setup keyboard shortcuts"""
+        # F3: Next change
+        next_shortcut = QShortcut(QKeySequence(Qt.Key_F3), self)
+        next_shortcut.activated.connect(self.go_to_next_change)
+        
+        # Shift+F3: Previous change
+        prev_shortcut = QShortcut(QKeySequence(Qt.SHIFT + Qt.Key_F3), self)
+        prev_shortcut.activated.connect(self.go_to_previous_change)
+    
+    def go_to_next_change(self):
+        """Navigate to next change"""
+        if self.current_change_index < len(self.changed_line_numbers) - 1:
+            self.current_change_index += 1
+            self.scroll_to_change(self.current_change_index)
+    
+    def go_to_previous_change(self):
+        """Navigate to previous change"""
+        if self.current_change_index > 0:
+            self.current_change_index -= 1
+            self.scroll_to_change(self.current_change_index)
+    
+    def scroll_to_change(self, change_index):
+        """Scroll to a specific change and highlight it"""
+        if 0 <= change_index < len(self.changed_line_numbers):
+            line_number = self.changed_line_numbers[change_index]
+            # Highlight the line in both text editors
+            self.highlight_change_line(line_number)
+            self.update_navigation_state()
+    
+    def highlight_change_line(self, line_number):
+        """Highlight a specific line in both text editors"""
+        # Highlight in original text editor
+        self.comparison_widget.original_text.highlight_line(line_number)
+        
+        # Highlight in masked text editor
+        self.comparison_widget.masked_text.highlight_line(line_number)
+    
+    def update_navigation_state(self):
+        """Update navigation button states"""
+        total_changes = len(self.changed_line_numbers)
+        
+        if total_changes == 0:
+            self.prev_btn.setEnabled(False)
+            self.next_btn.setEnabled(False)
+            return
+        
+        # Update button states
+        self.prev_btn.setEnabled(self.current_change_index > 0)
+        self.next_btn.setEnabled(self.current_change_index < total_changes - 1)
         
     def populate_file_list(self):
         """Populate file list"""
@@ -550,10 +796,27 @@ class PreviewWindow(QDialog):
         
         self.preview_worker.start()
     
-    @pyqtSlot(str, str)
-    def on_preview_ready(self, original_text: str, masked_text: str):
+    @pyqtSlot(str, str, list)
+    def on_preview_ready(self, original_text: str, masked_text: str, changed_lines: list):
         """Preview ready callback"""
+        # Set content with diff highlighting
         self.comparison_widget.set_content(original_text, masked_text)
+        
+        # Update navigation state
+        self.changed_line_numbers = changed_lines
+        self.current_change_index = 0 if changed_lines else -1
+        
+        # Update statistics
+        total_changes = len(changed_lines)
+        if total_changes > 0:
+            self.main_status_label.setText(f"Changes: {total_changes}")
+            # Auto-navigate to first change
+            self.scroll_to_change(0)
+        else:
+            self.main_status_label.setText("No changes")
+        
+        # Update navigation button states
+        self.update_navigation_state()
         
         # Restore UI state
         self.preview_btn.setEnabled(True)
@@ -563,6 +826,10 @@ class PreviewWindow(QDialog):
     def on_preview_error(self, error_message: str):
         """Preview error handler"""
         QMessageBox.critical(self, "Preview Error", error_message)
+        
+        # Clear comparison content and show error in stats
+        self.comparison_widget.clear_content()
+        self.comparison_widget.stats_label.setText(f"Preview failed: {error_message}")
         
         # Restore UI state
         self.preview_btn.setEnabled(True)
