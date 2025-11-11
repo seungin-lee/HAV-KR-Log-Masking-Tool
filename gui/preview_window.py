@@ -278,7 +278,7 @@ class DiffTextEdit(QTextEdit):
             self.highlight_timer.start(duration_ms)
             
         except Exception as e:
-            print(f"Error highlighting line {line_number}: {e}")
+            pass  # Silently ignore highlighting errors
     
     def remove_highlight(self):
         """Remove highlight by clearing extra selections"""
@@ -289,7 +289,7 @@ class DiffTextEdit(QTextEdit):
             if hasattr(self, 'highlight_timer') and self.highlight_timer:
                 self.highlight_timer.stop()
         except Exception as e:
-            print(f"Error removing highlight: {e}")
+            pass  # Silently ignore highlight removal errors
     
     def scroll_to_line_centered(self, line_number: int):
         """Scroll to a specific line and center it in the viewport"""
@@ -327,7 +327,6 @@ class DiffTextEdit(QTextEdit):
             scrollbar.setValue(new_value)
             
         except Exception as e:
-            print(f"Error scrolling to line {line_number}: {e}")
             # Fallback to basic scrolling
             self.ensureCursorVisible()
 
@@ -583,7 +582,6 @@ class PreviewWindow(QDialog):
         
         self.prev_btn = QPushButton("◀ Prev")
         self.prev_btn.setEnabled(False)
-        self.prev_btn.clicked.connect(self.go_to_previous_change)
         self.prev_btn.setStyleSheet("""
             QPushButton {
                 padding: 6px 12px;
@@ -601,9 +599,15 @@ class PreviewWindow(QDialog):
         """)
         file_selection_layout.addWidget(self.prev_btn)
         
+        # Position indicator
+        self.position_label = QLabel("")
+        self.position_label.setFont(QFont("Arial", 8))
+        self.position_label.setStyleSheet("color: #666666; padding: 0 8px; min-width: 40px;")
+        self.position_label.setAlignment(Qt.AlignCenter)
+        file_selection_layout.addWidget(self.position_label)
+        
         self.next_btn = QPushButton("Next ▶")
         self.next_btn.setEnabled(False)
-        self.next_btn.clicked.connect(self.go_to_next_change)
         self.next_btn.setStyleSheet("""
             QPushButton {
                 padding: 6px 12px;
@@ -676,22 +680,37 @@ class PreviewWindow(QDialog):
     
     def go_to_next_change(self):
         """Navigate to next change"""
+        if len(self.changed_line_numbers) == 0:
+            return
+            
         if self.current_change_index < len(self.changed_line_numbers) - 1:
             self.current_change_index += 1
-            self.scroll_to_change(self.current_change_index)
+        else:
+            return  # Already at the last change
+            
+        self.scroll_to_change(self.current_change_index)
     
     def go_to_previous_change(self):
         """Navigate to previous change"""
+        if len(self.changed_line_numbers) == 0:
+            return
+            
         if self.current_change_index > 0:
             self.current_change_index -= 1
-            self.scroll_to_change(self.current_change_index)
+        else:
+            return  # Already at the first change
+            
+        self.scroll_to_change(self.current_change_index)
     
     def scroll_to_change(self, change_index):
         """Scroll to a specific change and highlight it"""
         if 0 <= change_index < len(self.changed_line_numbers):
             line_number = self.changed_line_numbers[change_index]
+            
             # Highlight the line in both text editors
             self.highlight_change_line(line_number)
+            
+            # Update navigation state after highlighting
             self.update_navigation_state()
     
     def highlight_change_line(self, line_number):
@@ -703,17 +722,24 @@ class PreviewWindow(QDialog):
         self.comparison_widget.masked_text.highlight_line(line_number)
     
     def update_navigation_state(self):
-        """Update navigation button states"""
+        """Update navigation button states and position indicator"""
         total_changes = len(self.changed_line_numbers)
         
         if total_changes == 0:
             self.prev_btn.setEnabled(False)
             self.next_btn.setEnabled(False)
+            self.position_label.setText("")
             return
         
         # Update button states
         self.prev_btn.setEnabled(self.current_change_index > 0)
         self.next_btn.setEnabled(self.current_change_index < total_changes - 1)
+        
+        # Update position indicator
+        if self.current_change_index >= 0:
+            self.position_label.setText(f"{self.current_change_index + 1}/{total_changes}")
+        else:
+            self.position_label.setText("")
         
     def populate_file_list(self):
         """Populate file list"""
@@ -814,9 +840,8 @@ class PreviewWindow(QDialog):
             self.scroll_to_change(0)
         else:
             self.main_status_label.setText("No changes")
-        
-        # Update navigation button states
-        self.update_navigation_state()
+            # Update navigation button states even when no changes
+            self.update_navigation_state()
         
         # Restore UI state
         self.preview_btn.setEnabled(True)
