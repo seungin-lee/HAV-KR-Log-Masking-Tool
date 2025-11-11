@@ -12,11 +12,11 @@ import os
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
 
-from PyQt5.QtCore import Qt, pyqtSignal, QThread, pyqtSlot
+from PyQt5.QtCore import Qt, pyqtSignal, QThread, pyqtSlot, QSize
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QSplitter, QTextEdit, QFileDialog, QMessageBox,
-    QProgressBar, QFrame, QWidget, QGroupBox
+    QProgressBar, QFrame, QWidget, QGroupBox, QApplication
 )
 from PyQt5.QtGui import (QFont, QTextCharFormat, QColor, QTextCursor, 
                         QPainter, QFontMetrics)
@@ -26,6 +26,60 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from logic.masking_logic import MaskingLogic
 from config.config_manager import ConfigManager
+
+
+class FixedHeightComboBox(QComboBox):
+    """Custom QComboBox with fixed dropdown height"""
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.max_visible_items = 10
+        
+    def showPopup(self):
+        """Override showPopup to control dropdown size"""
+        # Calculate item height
+        font_metrics = self.fontMetrics()
+        item_height = font_metrics.height() + 8  # Add padding
+        max_height = item_height * self.max_visible_items + 4  # Add border space
+        
+        # Set view constraints BEFORE showing popup
+        self.view().setMaximumHeight(max_height)
+        self.view().setMinimumHeight(min(max_height, item_height * 2))
+        
+        # Force view size
+        self.view().resize(self.width(), max_height)
+        
+        # Now show the popup
+        super().showPopup()
+        
+        # Additional enforcement after popup is shown
+        self.view().setFixedHeight(max_height)
+        
+        # Try to find and resize the popup container
+        popup_container = None
+        parent_widget = self.view().parent()
+        while parent_widget:
+            if isinstance(parent_widget, QFrame) and parent_widget.windowFlags() & Qt.Popup:
+                popup_container = parent_widget
+                break
+            parent_widget = parent_widget.parent()
+        
+        if popup_container:
+            popup_container.setFixedHeight(max_height + 10)  # Small extra for borders
+            popup_container.setMaximumHeight(max_height + 10)
+            
+            # Position popup correctly below the combo box
+            combo_rect = self.rect()
+            popup_pos = self.mapToGlobal(combo_rect.bottomLeft())
+            popup_container.move(popup_pos)
+            
+            # Set popup width to match combo box width
+            popup_container.setFixedWidth(self.width())
+    
+    def setMaxVisibleItems(self, count):
+        """Set maximum visible items"""
+        self.max_visible_items = count
+        super().setMaxVisibleItems(count)
 
 
 class LineNumberArea(QWidget):
@@ -354,8 +408,15 @@ class PreviewWindow(QDialog):
         
         file_selection_layout.addWidget(QLabel("Select File:"))
         
-        self.file_combo = QComboBox()
+        # Use custom combo box with fixed height dropdown
+        self.file_combo = FixedHeightComboBox()
         self.file_combo.setMinimumWidth(400)
+        self.file_combo.setMaxVisibleItems(10)  # Show maximum 10 items before scrolling
+        
+        # Enable scrollbars for the view
+        self.file_combo.view().setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.file_combo.view().setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        
         file_selection_layout.addWidget(self.file_combo)
         
         self.browse_btn = QPushButton("Browse...")
