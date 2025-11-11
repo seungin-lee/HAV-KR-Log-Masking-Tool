@@ -149,9 +149,6 @@ class DiffTextEdit(QTextEdit):
             'highlight': QColor(255, 255, 150)   # Bright yellow for highlighting
         }
         
-        # For temporary highlighting
-        self.highlight_timer = None
-        
     def lineNumberAreaWidth(self):
         """Calculate width needed for line number area"""
         digits = 1
@@ -240,12 +237,9 @@ class DiffTextEdit(QTextEdit):
             cursor.setCharFormat(char_format)
             cursor.insertText(line + '\n')
     
-    def highlight_line(self, line_number: int, duration_ms: int = 1500):
-        """Temporarily highlight a specific line using extra selections"""
+    def highlight_line(self, line_number: int):
+        """Permanently highlight a specific line using extra selections"""
         try:
-            # Clear any existing highlights first
-            self.remove_highlight()
-            
             # Scroll to the line first
             self.scroll_to_line_centered(line_number)
             
@@ -264,18 +258,8 @@ class DiffTextEdit(QTextEdit):
             selection.format.setBackground(self.colors['highlight'])
             selection.cursor = cursor
             
-            # Apply the extra selection
+            # Apply the extra selection (permanent)
             self.setExtraSelections([selection])
-            
-            # Remove highlight after duration
-            if hasattr(self, 'highlight_timer') and self.highlight_timer:
-                self.highlight_timer.stop()
-            
-            from PyQt5.QtCore import QTimer
-            self.highlight_timer = QTimer(self)
-            self.highlight_timer.timeout.connect(self.remove_highlight)
-            self.highlight_timer.setSingleShot(True)
-            self.highlight_timer.start(duration_ms)
             
         except Exception as e:
             pass  # Silently ignore highlighting errors
@@ -285,9 +269,6 @@ class DiffTextEdit(QTextEdit):
         try:
             # Clear all extra selections
             self.setExtraSelections([])
-            # Stop timer if running
-            if hasattr(self, 'highlight_timer') and self.highlight_timer:
-                self.highlight_timer.stop()
         except Exception as e:
             pass  # Silently ignore highlight removal errors
     
@@ -715,6 +696,10 @@ class PreviewWindow(QDialog):
     
     def highlight_change_line(self, line_number):
         """Highlight a specific line in both text editors"""
+        # Clear any existing highlights first
+        self.comparison_widget.original_text.remove_highlight()
+        self.comparison_widget.masked_text.remove_highlight()
+        
         # Highlight in original text editor
         self.comparison_widget.original_text.highlight_line(line_number)
         
