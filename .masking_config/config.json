@@ -1,13 +1,22 @@
 {
   "top_module_name": "hdl_top",
+  "hierarchy_delimiter": ".",
   "masking_rules": [
     {
-      "pattern": "project_phoenix",
-      "replacement": "PROJECT_***"
+      "pattern": "[Aa][Pp][Pp][Ll][Ee]",
+      "replacement": "<PROJECT_NAME>"
     },
     {
-      "pattern": "\\b[A-Z]{2,}_\\d{4}\\b",
-      "replacement": "CODE_****"
+      "pattern": "[Vv](\\d+)_?(SLC|TLC|QLC|SCA|slc|tlc|qlc|sca)",
+      "replacement": "<DB_TYPE>"
+    },
+    {
+      "pattern": "(\\d+)(CH|ch)(?:_?(\\d+)(CE|ce))?(?:_?(\\d+)(WAY|way))?",
+      "replacement": "<DB_INFO>"
+    },
+    {
+      "pattern": "[a-zA-Z]+_?[Cc][Oo][Rr][Ee]",
+      "replacement": "<CORE_TYPE>"
     }
   ]
 }

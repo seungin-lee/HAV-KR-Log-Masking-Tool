@@ -1,0 +1,20 @@
+APPLE_2CH_4CE_8WAY_UPF test test APPLE_2CH_4CE_8WAY_UPF_APPLE_2CH_4CE_8WAY_UPF
+Apple2ch4ce_8way_test
+test4CH8CE
+test4ch_8ce
+Test2chtop
+test2ch_top
+4CH_2CE8WAY
+apple_top
+Appletop
+logapple_top
+logappletop
+cssCMCORETop
+CSS_CMCORE_TOP
+HCORE_TOP
+hcore_top
+V8TLC
+V10SLC
+V9_QLC
+v7SCA
+v10_slc
