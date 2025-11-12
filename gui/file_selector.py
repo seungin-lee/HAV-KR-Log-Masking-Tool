@@ -421,32 +421,17 @@ class FileSelector(QWidget):
         if not all_selected_files:
             return
         
-        # Calculate parent directories
-        parent_dirs = [Path(fp).parent for fp in all_selected_files]
+        # Use the improved common path finding logic
+        self._calculate_and_set_optimal_root(all_selected_files)
+        
+        # Uncheck non-selected files if we have a single parent directory
+        path_objects = [Path(fp).resolve() for fp in all_selected_files]
+        parent_dirs = [p.parent for p in path_objects]
         unique_parents = set(parent_dirs)
         
         if len(unique_parents) == 1:
-            # Single directory case: set common parent as root
-            parent_dir = parent_dirs[0]
-            new_root_index = self.file_model.index(str(parent_dir))
-            
-            # Check if we need to update root
-            current_root_path = ""
-            if self.current_root_indices:
-                current_root_path = self.file_model.filePath(self.current_root_indices[0])
-            
-            if str(parent_dir) != current_root_path:
-                self.tree_view.setRootIndex(new_root_index)
-                self.current_root_indices = [new_root_index]
-            
-            # Uncheck non-selected files in the directory
-            self._uncheck_non_selected_files_in_directory(parent_dir, all_selected_files)
-        
-        else:
-            # Multiple directories case: expand to filesystem root
-            filesystem_root = self.file_model.index("")
-            self.tree_view.setRootIndex(filesystem_root)
-            self.current_root_indices = [filesystem_root]
+            # Single directory case: uncheck non-selected files in the directory
+            self._uncheck_non_selected_files_in_directory(parent_dirs[0], all_selected_files)
     
     def _uncheck_non_selected_files_in_directory(self, directory: Path, selected_files: List[str]) -> None:
         """Uncheck files in directory that weren't explicitly selected"""
@@ -509,7 +494,7 @@ class FileSelector(QWidget):
             return
         
         # Find common root directory
-        path_objects = [Path(p) for p in all_paths]
+        path_objects = [Path(p).resolve() for p in all_paths]
         
         if len(path_objects) == 1:
             # Single item - show its parent or itself if it's a directory
@@ -519,32 +504,9 @@ class FileSelector(QWidget):
             else:
                 root_path = str(path.parent)
         else:
-            # Multiple items - find common root
-            try:
-                # Find the common path
-                common_root = Path(all_paths[0])
-                for path_str in all_paths[1:]:
-                    path_obj = Path(path_str)
-                    # Find common parents
-                    common_parts = []
-                    for part1, part2 in zip(common_root.parts, path_obj.parts):
-                        if part1 == part2:
-                            common_parts.append(part1)
-                        else:
-                            break
-                    
-                    if common_parts:
-                        common_root = Path(*common_parts)
-                    else:
-                        # No common path - use filesystem root
-                        common_root = Path("")
-                        break
-                
-                root_path = str(common_root)
-                
-            except (ValueError, OSError):
-                # Fallback to filesystem root
-                root_path = ""
+            # Multiple items - find the actual common root path
+            common_root = self._find_common_path(path_objects)
+            root_path = str(common_root)
         
         # Set the calculated root
         new_root_index = self.file_model.index(root_path)
@@ -553,6 +515,51 @@ class FileSelector(QWidget):
         if not self.current_root_indices or self.file_model.filePath(self.current_root_indices[0]) != root_path:
             self.tree_view.setRootIndex(new_root_index)
             self.current_root_indices = [new_root_index]
+    
+    def _find_common_path(self, paths: List[Path]) -> Path:
+        """Find the deepest common path among multiple paths"""
+        if not paths:
+            return Path("")
+        
+        if len(paths) == 1:
+            return paths[0] if paths[0].is_dir() else paths[0].parent
+        
+        # Start with the first path and find common parts with others
+        common_parts = list(paths[0].parts)
+        
+        for path in paths[1:]:
+            path_parts = list(path.parts)
+            
+            # Find common parts from the beginning
+            new_common = []
+            for i, (part1, part2) in enumerate(zip(common_parts, path_parts)):
+                if part1 == part2:
+                    new_common.append(part1)
+                else:
+                    break
+            
+            common_parts = new_common
+            
+            # If no common parts left, use root
+            if not common_parts:
+                return Path("/") if str(paths[0]).startswith("/") else Path(paths[0].parts[0])
+        
+        # Reconstruct path from common parts
+        if not common_parts:
+            # Fallback to drive root or filesystem root
+            return Path("/") if str(paths[0]).startswith("/") else Path(paths[0].parts[0])
+        
+        try:
+            common_path = Path(*common_parts)
+            # Ensure the path exists and is a directory
+            if common_path.exists() and common_path.is_dir():
+                return common_path
+            else:
+                # Go up to parent directory
+                return common_path.parent if common_path.parent.exists() else Path("/")
+        except (ValueError, OSError):
+            # Fallback to filesystem root
+            return Path("/") if str(paths[0]).startswith("/") else Path(paths[0].parts[0])
     
     def _setup_tree_model(self) -> None:
         """Set up the tree view model and configure columns"""

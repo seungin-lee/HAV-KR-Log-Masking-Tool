@@ -9,20 +9,22 @@ apple_top
 Appletop
 logapple_top
 logappletop
-cssCMCORETop
-CSS_CMCORE_TOP
+cssRVCORETop
+CSS_TLCORE_TOP
 HCORE_TOP
-hcore_top
-V8TLC
-V10SLC
-V9_QLC
-v7SCA
-v10_slc
-stratocs201@xyzxyz
-stratocs201@xyzxyz.abc.com
-stratocs201@xyzxyz.abc.com:avcx@test avc@test
+rvcore_top
+V214TLC
+V1SLC
+V2_QLC
+v3SCA
+v19_slc
+hostname201@xyzxyz
+hostname201@xyzxyz.abc.com
+hostname201@xyzxyz.abc.com:avcx@test avc@test
 /user/test/test.go_to_next
 path=test/test/test.txt
 PATH=/user/test/123:/123/test /test/x/y:xx//y/z
+file create at relative/path/this/should/not/be masked.
+file create at /absolute/path/this/should//be masked.
 This should not be masked
 hdl_top.app.memory[1].dq[7:0]

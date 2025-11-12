@@ -1,0 +1,12 @@
+====================================
+v0.2.0_beta
+Description
+- Bug fix
+-- Available to choose multiple files on different hierarchy.
+-- When click directory the sub-files/dirs are selected as well.
+-- In preview window, browse button can be used.
+
+====================================
+v0.1.0_beta
+Description
+- first release
