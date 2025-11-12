@@ -3,6 +3,10 @@
   "hierarchy_delimiter": ".",
   "masking_rules": [
     {
+      "pattern": "(/([a-zA-Z0-9._-]+/{1,2})*[a-zA-Z0-9._-]+)",
+      "replacement": "<ABSOLUTE_PATH>"
+    },
+    {
       "pattern": "[Aa][Pp][Pp][Ll][Ee]",
       "replacement": "<PROJECT_NAME>"
     },
@@ -17,6 +21,10 @@
     {
       "pattern": "[a-zA-Z]+_?[Cc][Oo][Rr][Ee]",
       "replacement": "<CORE_TYPE>"
+    },
+    {
+      "pattern": "[a-zA-Z0-9._+-]+@[a-zA-Z0-9._+-]+",
+      "replacement": "<xxx@xxx>"
     }
   ]
 }

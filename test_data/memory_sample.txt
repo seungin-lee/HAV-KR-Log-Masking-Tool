@@ -18,3 +18,11 @@ V10SLC
 V9_QLC
 v7SCA
 v10_slc
+stratocs201@xyzxyz
+stratocs201@xyzxyz.abc.com
+stratocs201@xyzxyz.abc.com:avcx@test avc@test
+/user/test/test.go_to_next
+path=test/test/test.txt
+PATH=/user/test/123:/123/test /test/x/y:xx//y/z
+This should not be masked
+hdl_top.app.memory[1].dq[7:0]
