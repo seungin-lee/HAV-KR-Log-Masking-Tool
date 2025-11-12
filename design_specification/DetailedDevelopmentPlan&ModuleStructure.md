@@ -13,7 +13,7 @@
 | logic/file\_structure\_manager.py | 출력 파일 계층 구조 보존 관리 | FileStructureManager, calculate\_common\_root(), generate\_output\_path() | WorkerThread, MaskingLogic |
 | gui/main\_window.py | 메인 GUI 레이아웃 및 사용자 이벤트 처리 | MainWindow (QMainWindow 상속) | 모든 GUI 컴포넌트, WorkerThread |
 | gui/rules\_editor.py | 마스킹 규칙 동적 편집 화면 | RulesEditor (QWidget), RulesTableModel | ConfigManager |
-| gui/file\_selector.py | 파일/폴더 선택 및 제외 Treeview 관리 | FileTreeView (QTreeView), FileSelectionModel | MainWindow |
+| gui/file\_selector.py | 파일/폴더 선택 및 제외 Treeview 관리 | FileSelector (QWidget), FileSelectionModel, 동적 TreeView 루트 관리 | MainWindow |
 | gui/preview\_window.py | 마스킹 미리보기 및 비교 인터페이스 | PreviewWindow (QDialog), FileComparisonWidget | MainWindow, MaskingLogic |
 
 ## **II. 데이터 흐름 및 컴포넌트 상호작용 (Data Flow and Component Interaction)**
@@ -53,6 +53,18 @@
 | **계층 구조 표시** | QTreeView 위젯 사용 및 QFileSystemModel 상속/커스텀 | FileTreeView는 사용자가 선택한 폴더의 경로를 QFileSystemModel을 통해 계층적으로 표시해야 합니다. |
 | **체크박스 구현 및 제외** | QFileSystemModel을 상속받은 FileSelectionModel 커스텀 클래스 구현 | 1\. FileSelectionModel.data() 메서드를 오버라이드하여 Qt.CheckStateRole 요청 시 체크 상태를 반환합니다. 2\. FileSelectionModel.setData() 메서드를 오버라이드하여 사용자의 클릭에 따라 상태를 변경하고, 이 상태를 \*\*내부 딕셔너리(self.\_checked\_states)\*\*에 저장합니다. |
 | **기본 상태 및 필터링** | FileSelectionModel의 초기화 및 MainWindow의 데이터 추출 로직 | 모든 파일은 기본적으로 \*\*체크된 상태(Qt.Checked)\*\*로 설정되어야 합니다. MainWindow는 'Start Masking' 시 **체크된 파일 경로**만 필터링하여 WorkerThread에 전달합니다. |
+| **동적 TreeView 업데이트** | 다중 파일/폴더 선택 시 TreeView 루트 동적 변경 | 1\. **새로운 파일 추가 시**: 기존 선택된 파일들과 새 파일들의 공통 상위 디렉터리를 계산하여 TreeView 루트를 재설정합니다. 2\. **다른 경로 파일 추가**: 서로 다른 상위 경로의 파일들이 선택되면 파일시스템 최상위 루트(`""`)로 TreeView를 변경하여 모든 파일을 표시합니다. 3\. **루트 변경 로직**: `current_root_indices` 리스트를 관리하여 기존 루트와 새로운 루트가 다를 경우 TreeView를 업데이트하고 모든 파일의 표시 상태를 새로고침합니다. 4\. **상태 동기화**: TreeView 루트 변경 시 모든 파일의 체크 상태를 유지하되, 새로 표시되는 영역의 미선택 파일들은 자동으로 체크 해제합니다. |
+
+#### **4.3.1.1. 파일 선택기 동적 업데이트 로직 (gui/file_selector.py)**
+
+파일 선택기는 사용자가 서로 다른 경로의 파일들을 연속적으로 추가할 때 TreeView를 동적으로 업데이트해야 합니다.
+
+| 상황 | 구현 방법 | 기술적 상세 |
+| :---- | :---- | :---- |
+| **단일 디렉터리 파일 추가** | 공통 부모 디렉터리를 TreeView 루트로 설정 | 1\. **경로 분석**: 선택된 모든 파일의 `Path.parent`를 비교하여 동일 디렉터리 여부 확인 2\. **루트 설정**: `tree_view.setRootIndex(file_model.index(parent_dir))`로 부모 디렉터리를 루트로 설정 3\. **체크 상태 관리**: 선택된 파일만 체크하고 동일 디렉터리의 다른 파일들은 자동 체크 해제 |
+| **다중 디렉터리 파일 추가** | 파일시스템 루트로 TreeView 확장 | 1\. **경로 충돌 감지**: 기존 선택 파일들과 새로운 파일들의 부모 디렉터리가 다를 경우 감지 2\. **루트 확장**: `tree_view.setRootIndex(file_model.index(""))` 호출하여 최상위 루트로 변경 3\. **전체 뷰 활성화**: 모든 드라이브와 디렉터리가 표시되도록 TreeView 확장 4\. **선택 상태 유지**: 기존 선택 파일들의 체크 상태는 유지하면서 새 파일들 추가 |
+| **연속적인 파일 추가** | `current_root_indices` 기반 루트 변경 감지 | 1\. **루트 이력 관리**: `self.current_root_indices` 리스트에 기존 TreeView 루트들을 저장 2\. **변경 감지**: 새로운 파일 추가 시 계산된 최적 루트와 기존 루트 비교 3\. **점진적 확장**: 필요시 현재 루트에서 상위 디렉터리로 점진적으로 확장 4\. **루트 재설정**: `tree_view.setRootIndex()` 호출하여 새로운 루트로 업데이트 |
+| **체크 상태 동기화** | 루트 변경 시 모든 파일 상태 재계산 | 1\. **상태 보존**: `file_model._checked_states` 딕셔너리에서 모든 선택 파일의 상태 보존 2\. **신규 영역 처리**: 새로 표시되는 디렉터리의 파일들은 기본적으로 체크 해제 상태로 설정 3\. **뷰 새로고침**: `file_model.dataChanged` 시그널 발생으로 TreeView 체크박스 상태 업데이트 4\. **선택 요약 갱신**: `_update_selection_summary()` 호출하여 선택된 파일 수 표시 업데이트 |
 
 ### **4.3.2. 안전한 출력 관리 (Safe Output Management)**
 
