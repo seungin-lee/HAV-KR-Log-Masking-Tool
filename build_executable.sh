@@ -53,7 +53,12 @@ if [ -f "dist/HAV-KR-Log-Masking-Tool" ]; then
     if [ -d "test_data" ]; then
         cp -r test_data dist/package/HAV-KR-Log-Masking-Tool/
     fi
-    
+
+    # Copy .masking_config if exists
+    if [ -d ".masking_config" ]; then
+        cp -r .masking_config dist/package/HAV-KR-Log-Masking-Tool/
+    fi
+
     # Create archive
     cd dist/package
     tar -czf HAV-KR-Log-Masking-Tool-linux.tar.gz HAV-KR-Log-Masking-Tool/
