@@ -271,6 +271,14 @@ class ResultsWidget(QWidget):
         
         self.add_result(f"Total files: {statistics.get('total_files', 0)}")
         self.add_result(f"Successfully processed: {statistics.get('processed_files', 0)}")
+        # Count total warnings
+        total_warnings = 0
+        for file_result in statistics.get('file_results', []):
+            result = file_result.get('result', {})
+            warnings = result.get('warnings', [])
+            total_warnings += len(warnings)
+        
+        self.add_result(f"Warnings: {total_warnings}")
         self.add_result(f"Failed: {statistics.get('failed_files', 0)}")
         self.add_result(f"Skipped: {statistics.get('skipped_files', 0)}")
         self.add_result(f"Total lines processed: {statistics.get('total_lines_processed', 0)}")
@@ -278,6 +286,7 @@ class ResultsWidget(QWidget):
         
         processing_time = statistics.get('processing_time', 0)
         self.add_result(f"Processing time: {processing_time:.2f} seconds")
+        
         
         if statistics.get('errors'):
             self.add_result("\nErrors:")
@@ -641,7 +650,22 @@ class MainWindow(QMainWindow):
                 self.results_widget.add_result(f"Skipped: {file_path} - {result.get('reason', 'Unknown')}")
             else:
                 lines_modified = result.get('modified_lines', 0)
-                self.results_widget.add_result(f"Processed: {file_path} ({lines_modified} lines modified)")
+                message = f"Processed: {file_path} ({lines_modified} lines modified)"
+                
+                # Add warning information if present
+                warnings = result.get('warnings', [])
+                if warnings:
+                    warning_count = len(warnings)
+                    message += f" - {warning_count} encoding warnings"
+                
+                self.results_widget.add_result(message)
+                
+                # Show detailed warnings if any
+                if warnings:
+                    for warning in warnings[:3]:  # Show first 3 warnings
+                        self.results_widget.add_result(f"  - Line {warning['line']}: {warning['message']}")
+                    if len(warnings) > 3:
+                        self.results_widget.add_result(f"  ... and {len(warnings) - 3} more encoding warnings")
         else:
             error = result.get('error', 'Unknown error')
             self.results_widget.add_result(f"Failed: {file_path} - {error}")

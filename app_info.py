@@ -10,7 +10,7 @@ class AppInfo:
     
     # Application metadata
     APP_NAME = "HAV KR Log Masking Tool"
-    APP_VERSION = "v0.2.0_beta"
+    APP_VERSION = "v1.0.0"
     APP_DESCRIPTION = "A GUI tool for automatically masking sensitive information in log files"
     
     # Author information

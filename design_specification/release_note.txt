@@ -1,5 +1,14 @@
 ====================================
+v1.0.0
+Release Date: 2025-11-13
+Description
+- Enhance
+-- If masking logic encounter non-standard format byte, 
+   it replace special-character and report it as Warning.
+
+====================================
 v0.2.0_beta
+Release Date: 2025-11-12
 Description
 - Bug fix
 -- Available to choose multiple files on different hierarchy.
@@ -8,5 +17,6 @@ Description
 
 ====================================
 v0.1.0_beta
+Release Date: 2025-11-11
 Description
 - first release

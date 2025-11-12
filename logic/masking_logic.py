@@ -179,7 +179,8 @@ class MaskingLogic:
             'success': False,
             'error': None,
             'output_file': None,
-            'backup_file': None
+            'backup_file': None,
+            'warnings': []
         }
         
         try:
@@ -208,9 +209,19 @@ class MaskingLogic:
             with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', 
                                            delete=False, suffix='.tmp') as temp_file:
                 temp_path = temp_file.name
+                line_number = 0
                 
-                with open(input_path, 'r', encoding='utf-8') as input_file:
+                with open(input_path, 'r', encoding='utf-8', errors='replace') as input_file:
                     for line in input_file:
+                        line_number += 1
+                        
+                        # Check if this line contains replacement characters (indicating encoding issues)
+                        if '�' in line:
+                            stats['warnings'].append({
+                                'line': line_number,
+                                'message': 'Non-UTF-8 characters replaced with � (replacement character)'
+                            })
+                        
                         processed_line, was_modified = self.process_line(line)
                         temp_file.write(processed_line)
                         
@@ -255,7 +266,8 @@ class MaskingLogic:
             'processed_lines': 0,
             'modified_lines': 0,
             'success': False,
-            'error': None
+            'error': None,
+            'warnings': []
         }
         
         try:
@@ -267,9 +279,19 @@ class MaskingLogic:
             
             # Process file content line by line
             content_lines = []
+            line_number = 0
             
-            with open(input_path, 'r', encoding='utf-8') as input_file:
+            with open(input_path, 'r', encoding='utf-8', errors='replace') as input_file:
                 for line in input_file:
+                    line_number += 1
+                    
+                    # Check if this line contains replacement characters (indicating encoding issues)
+                    if '�' in line:
+                        result['warnings'].append({
+                            'line': line_number,
+                            'message': 'Non-UTF-8 characters replaced with � (replacement character)'
+                        })
+                    
                     processed_line, was_modified = self.process_line(line)
                     content_lines.append(processed_line)
                     
