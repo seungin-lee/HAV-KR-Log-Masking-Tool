@@ -73,8 +73,8 @@ if [ -f "dist/HAV-KR-Log-Masking-Tool" ]; then
     fi
 
     # Copy .masking_config if exists
-    if [ -d ".masking_config" ]; then
-        cp -r .masking_config "dist/package/$PACKAGE_NAME/"
+    if [ -f ".masking_config/config.json" ]; then
+        cp -r .masking_config/config.json "dist/package/$PACKAGE_NAME/"
     fi
 
     # Create release directory and archive
