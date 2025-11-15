@@ -18,6 +18,9 @@ class AppInfo:
     AUTHOR_EMAIL = "seungin.lee@siemens.com"
     ORGANIZATION = "Siemens"
     ORGANIZATION_DOMAIN = "siemens.com"
+    LICENSE = "GPLv3"
+    REPOSITORY_URL = "https://github.com/seungin-lee/HAV-KR-Log-Masking-Tool"
+
     
     # Window settings
     MIN_WINDOW_WIDTH = 1000
@@ -53,7 +56,9 @@ class AppInfo:
             f"{cls.APP_DESCRIPTION}\n\n"
             f"Author: {cls.AUTHOR_NAME}\n"
             f"Email: {cls.AUTHOR_EMAIL}\n"
-            f"Organization: {cls.ORGANIZATION}"
+            f"Organization: {cls.ORGANIZATION}\n"
+            f"License: {cls.LICENSE}\n"
+            f"Repository: {cls.REPOSITORY_URL}\n"
         )
     
     @classmethod
