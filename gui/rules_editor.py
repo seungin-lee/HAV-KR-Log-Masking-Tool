@@ -156,6 +156,43 @@ class RulesTableModel(QAbstractTableModel):
         self.setData(self.index(last_row, 0), pattern, Qt.EditRole)
         self.setData(self.index(last_row, 1), replacement, Qt.EditRole)
     
+    def move_rule_up(self, row: int) -> bool:
+        """Move rule up one position"""
+        if row <= 0 or row >= len(self._rules):
+            return False
+        
+        # Use beginMoveRows for proper model notification
+        if self.beginMoveRows(QModelIndex(), row, row, QModelIndex(), row - 1):
+            # Swap rules
+            self._rules[row], self._rules[row - 1] = self._rules[row - 1], self._rules[row]
+            self.endMoveRows()
+            self.rules_changed.emit()
+            return True
+        return False
+    
+    def move_rule_down(self, row: int) -> bool:
+        """Move rule down one position"""
+        if row < 0 or row >= len(self._rules) - 1:
+            return False
+        
+        # Use beginMoveRows for proper model notification
+        # Moving row to row+2 position (after row+1)
+        if self.beginMoveRows(QModelIndex(), row, row, QModelIndex(), row + 2):
+            # Swap rules
+            self._rules[row], self._rules[row + 1] = self._rules[row + 1], self._rules[row]
+            self.endMoveRows()
+            self.rules_changed.emit()
+            return True
+        return False
+    
+    def can_move_up(self, row: int) -> bool:
+        """Check if rule can be moved up"""
+        return row > 0 and row < len(self._rules)
+    
+    def can_move_down(self, row: int) -> bool:
+        """Check if rule can be moved down"""
+        return row >= 0 and row < len(self._rules) - 1
+    
     def _is_valid_pattern(self, pattern: str) -> bool:
         """Check if a regex pattern is valid"""
         if not pattern:
@@ -262,6 +299,15 @@ class RulesEditor(QWidget):
         self.add_rule_btn = QPushButton("Add Rule")
         self.remove_rule_btn = QPushButton("Remove Selected")
         self.clear_rules_btn = QPushButton("Clear All")
+        
+        # Order control buttons
+        self.move_up_btn = QPushButton("↑ Move Up")
+        self.move_down_btn = QPushButton("↓ Move Down")
+        self.move_up_btn.setToolTip("Move selected rule up")
+        self.move_down_btn.setToolTip("Move selected rule down")
+        self.move_up_btn.setEnabled(False)
+        self.move_down_btn.setEnabled(False)
+        
         self.load_config_btn = QPushButton("Load Configuration")
         self.save_config_btn = QPushButton("Save Configuration")
         
@@ -271,6 +317,8 @@ class RulesEditor(QWidget):
         button_layout.addWidget(self.add_rule_btn)
         button_layout.addWidget(self.remove_rule_btn)
         button_layout.addWidget(self.clear_rules_btn)
+        button_layout.addWidget(self.move_up_btn)
+        button_layout.addWidget(self.move_down_btn)
         button_layout.addStretch()
         button_layout.addWidget(self.load_config_btn)
         button_layout.addWidget(self.save_config_btn)
@@ -326,8 +374,13 @@ class RulesEditor(QWidget):
         self.add_rule_btn.clicked.connect(self._add_rule)
         self.remove_rule_btn.clicked.connect(self._remove_selected_rules)
         self.clear_rules_btn.clicked.connect(self._clear_all_rules)
+        self.move_up_btn.clicked.connect(self._move_rule_up)
+        self.move_down_btn.clicked.connect(self._move_rule_down)
         self.load_config_btn.clicked.connect(self._load_config)
         self.save_config_btn.clicked.connect(self._save_config)
+        
+        # Selection changes
+        self.rules_table.selectionModel().selectionChanged.connect(self._on_selection_changed)
         
         # Quick add functionality
         self.quick_add_btn.clicked.connect(self._quick_add_rule)
@@ -390,6 +443,49 @@ class RulesEditor(QWidget):
         
         if reply == QMessageBox.Yes:
             self.rules_model.set_rules([])
+    
+    def _move_rule_up(self):
+        """Move selected rule up"""
+        selection = self.rules_table.selectionModel()
+        if not selection.hasSelection():
+            return
+        
+        current_row = selection.currentIndex().row()
+        if self.rules_model.move_rule_up(current_row):
+            # Maintain selection on moved row
+            new_index = self.rules_model.index(current_row - 1, 0)
+            self.rules_table.setCurrentIndex(new_index)
+            self._update_move_buttons()
+    
+    def _move_rule_down(self):
+        """Move selected rule down"""
+        selection = self.rules_table.selectionModel()
+        if not selection.hasSelection():
+            return
+        
+        current_row = selection.currentIndex().row()
+        if self.rules_model.move_rule_down(current_row):
+            # Maintain selection on moved row
+            new_index = self.rules_model.index(current_row + 1, 0)
+            self.rules_table.setCurrentIndex(new_index)
+            self._update_move_buttons()
+    
+    def _on_selection_changed(self):
+        """Handle selection changes to update button states"""
+        self._update_move_buttons()
+    
+    def _update_move_buttons(self):
+        """Update move up/down button states based on selection"""
+        selection = self.rules_table.selectionModel()
+        
+        if not selection.hasSelection():
+            self.move_up_btn.setEnabled(False)
+            self.move_down_btn.setEnabled(False)
+            return
+        
+        current_row = selection.currentIndex().row()
+        self.move_up_btn.setEnabled(self.rules_model.can_move_up(current_row))
+        self.move_down_btn.setEnabled(self.rules_model.can_move_down(current_row))
     
     def _quick_add_rule(self):
         """Add rule from quick add fields"""

@@ -227,6 +227,16 @@ class ConfigManager:
         """
         self._masking_rules.clear()
     
+    def set_masking_rules(self, rules: List[Dict[str, str]]) -> None:
+        """
+        Set masking rules with a new list (no automatic save - use save_config() explicitly)
+        This replaces all existing rules while preserving the order from the input list.
+        
+        Args:
+            rules: List of rule dictionaries with 'pattern' and 'replacement' keys
+        """
+        self._masking_rules = [rule.copy() for rule in rules]
+    
     def is_valid_config(self) -> Tuple[bool, List[str]]:
         """
         Validate current configuration

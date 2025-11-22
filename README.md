@@ -93,10 +93,12 @@ Output: `dist/HAV-KR-Log-Masking-Tool`
 1. **Configure Masking Rules**
    - Set the top module name (e.g., `hdl_top`, `tb_top`)
    - Add custom masking patterns and replacements
+   - **Order Matters**: Rules are applied sequentially in the order listed
+   - **Reorder Rules**: Select a rule and use "↑ Move Up" or "↓ Move Down" buttons to change rule order
    - **Important**: Changes are stored in memory only until you click "Save Configuration"
 
 2. **Save/Load Configuration**
-   - **Save**: Click "Save Configuration" button to save current rules to `.masking_config/config.json`
+   - **Save**: Click "Save Configuration" button to save current rules (including order) to `.masking_config/config.json`
    - **Load**: Click "Load Configuration" to import external JSON/YAML config files
    - External configs are copied to local config directory (originals remain unchanged)
 
@@ -143,6 +145,8 @@ The application stores configuration in `.masking_config/config.json` in the cur
   ]
 }
 ```
+
+**Rule Application Order**: Rules are applied in the order they appear in the array. The first rule is applied first, followed by the second rule on the result of the first, and so on. Use the Move Up/Down buttons in the GUI to reorder rules as needed.
 
 ### Dynamic Pattern Addition
 

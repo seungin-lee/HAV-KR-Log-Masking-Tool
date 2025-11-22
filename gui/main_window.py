@@ -478,12 +478,13 @@ class MainWindow(QMainWindow):
             self.status_bar.showMessage(f"{count} files selected")
     
     def _on_rules_updated(self, rules: List[Dict[str, str]]):
-        """Handle rules updates (in memory only - no auto save)"""
-        # Update config manager in memory only
-        self.config_manager.clear_masking_rules()
-        for rule in rules:
-            if rule.get('pattern') and rule.get('replacement'):
-                self.config_manager.add_masking_rule(rule['pattern'], rule['replacement'])
+        """Handle rules updates (in memory only - no auto save)
+        
+        Rules are applied in the order they appear in the list.
+        Use Move Up/Down buttons in the Rules Editor to reorder rules.
+        """
+        # Update config manager in memory only, preserving rule order
+        self.config_manager.set_masking_rules(rules)
     
     def _on_top_module_changed(self, top_module_name: str):
         """Handle top module name changes (in memory only - no auto save)"""
