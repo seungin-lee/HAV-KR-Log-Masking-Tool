@@ -2,6 +2,10 @@
 
 A PyQt5-based GUI application for automatically masking sensitive information in SoC (System-on-Chip) log files, with specialized support for hardware hierarchy paths and enterprise-grade file processing.
 
+![Main Window](design_specification/main_window.png)
+![Preview Window](design_specification/preview_window.png)
+
+
 ## Features
 
 ### Core Functionality
