@@ -119,6 +119,7 @@
 | **설정 불러오기 ('Load Configuration')** | 외부 설정 파일 로드 기능 | 1\. Rules Editor 및 File 메뉴에 'Load Configuration' 버튼/메뉴 제공 2\. 파일 다이얼로그를 통해 JSON/YAML 설정 파일 선택 3\. 선택된 파일을 읽어서 .masking\_config/config.json에 저장 (원본 파일은 변경하지 않음) 4\. 로드된 설정을 GUI에 즉시 반영 |
 | **Top Module Name 설정** | MainWindow 또는 RulesEditor 내에 전용 QLineEdit 위젯 사용 | 이 값은 ConfigManager가 직접 관리하며, 규칙과 함께 설정 파일에 저장됩니다. 이 필드는 마스킹 실행 시 필수(Not Null)로 검증되어야 합니다. |
 | **Hierarchy Delimiter 선택** | QComboBox 또는 QRadioButton을 통한 선택 인터페이스 | 1\. 사용자가 `.` (dot) 또는 `/` (slash) delimiter를 선택할 수 있는 GUI 제공 2\. 선택된 delimiter는 ConfigManager에 저장되어 마스킹 로직에서 사용 3\. 기본값은 `.` (dot)으로 설정 4\. Preview 창에서도 선택된 delimiter가 즉시 반영되어야 함 |
+| **Flattening 마스킹 옵션** | QCheckBox를 통한 선택적 활성화 | 1\. "Mask Flattening Paths" 체크박스를 SoC Hierarchy Configuration 섹션에 추가 2\. 체크 시 Top Module과 첫 delimiter 사이의 추가 문자를 `<FLATTENING>`으로 마스킹 3\. 예시: `tb_dut_a_b_c.d.e` → `tb_dut<FLATTENING>.*.e` 4\. 기본값은 비활성화(False) 5\. 설정은 ConfigManager에 저장되어 마스킹 로직과 Preview에 반영 |
 
 ### **4.3.5. SoC Hierarchy Path 마스킹 로직 (logic/masking\_logic.py)**
 
@@ -126,7 +127,7 @@
 
 | 기능 | 구현 함수 | 기술적 상세 및 알고리즘 |
 | :---- | :---- | :---- |
-| **경로 탐지 및 마스킹** | mask\_hierarchy\_path(line, top\_module\_name, delimiter='.') | 1\. **정규식 탐지:** 입력된 top\_module\_name과 delimiter를 사용하여 로그 라인 내에서 계층 경로를 탐지합니다. 2\. **분할:** 탐지된 경로 문자열을 사용자 선택 구분자(`.` 또는 `/`)를 기준으로 **리스트**로 분할합니다. 각 구분자 사이의 요소는 모듈명+인덱스(예: `port[0]`) 또는 신호명+특수문자(예: `data[7:0]`)를 포함할 수 있습니다. 3\. **요소 분리:** 첫 번째 요소(Top Module)와 마지막 요소(Leaf Signal + 비트범위/인덱스)를 추출하고, 중간 모듈 요소들을 식별합니다. 4\. **마스킹 처리:** 중간 모듈 요소 개수(N)만큼 `*`를 생성합니다. Generate 인덱스가 포함된 모듈도 하나의 요소로 취급하여 `*`로 마스킹합니다. (e.g., \['cpu', 'port[0]', 'segment'\] $\\rightarrow$ \['\*', '\*', '\*'\]). 5\. **재결합:** Top Module, 마스킹된 중간 요소들, Leaf Signal을 **동일한 delimiter로 재결합**합니다. 6\. **치환:** 원본 로그 라인에서 탐지된 경로를 최종 마스킹 경로로 대체합니다. |
+| **경로 탐지 및 마스킹** | mask\_hierarchy\_path(line, top\_module\_name, delimiter='.', mask\_flattening=False) | 1\. **정규식 탐지:** 입력된 top\_module\_name과 delimiter를 사용하여 로그 라인 내에서 계층 경로를 탐지합니다. 2\. **Flattening 검사:** mask\_flattening이 True일 경우, Top Module과 첫 delimiter 사이에 추가 문자가 있는지 확인합니다. (예: `tb_dut_a_b_c.d.e`에서 `_a_b_c` 부분) 3\. **분할:** 탐지된 경로 문자열을 사용자 선택 구분자(`.` 또는 `/`)를 기준으로 **리스트**로 분할합니다. 각 구분자 사이의 요소는 모듈명+인덱스(예: `port[0]`) 또는 신호명+특수문자(예: `data[7:0]`)를 포함할 수 있습니다. 4\. **요소 분리:** 첫 번째 요소(Top Module + Flattening 부분)와 마지막 요소(Leaf Signal + 비트범위/인덱스)를 추출하고, 중간 모듈 요소들을 식별합니다. 5\. **마스킹 처리:** Flattening 부분이 있으면 `<FLATTENING>`으로 대체하고, 중간 모듈 요소 개수(N)만큼 `*`를 생성합니다. 6\. **재결합:** Top Module + Flattening 마스킹, 마스킹된 중간 요소들, Leaf Signal을 **동일한 delimiter로 재결합**합니다. 7\. **치환:** 원본 로그 라인에서 탐지된 경로를 최종 마스킹 경로로 대체합니다. |
 | **일반 규칙 적용** | apply\_regex\_rules(line, rules) | ConfigManager에서 로드된 **추가 마스킹 규칙** 목록(단어/Regex 및 치환 내용)을 순회하며, 로그 라인에 대해 re.sub() 함수를 호출하여 치환을 수행합니다. **규칙은 JSON에 정의된 순서대로 순차적으로 적용**되며, 이전 규칙의 결과에 다음 규칙이 적용됩니다. 이때, **Hierarchy Path 마스킹이 일반 규칙보다 먼저 실행**되어야 충돌을 방지할 수 있습니다. |
 | **계층 경로 구분 처리** | distinguish\_module\_vs\_signal\_elements() | 1\. **모듈 인덱스 마스킹**: Generate 문으로 생성된 모듈의 인덱스(`port[0]`, `memory[1]`)는 해당 모듈과 함께 마스킹 대상이 됩니다. 2\. **신호 특수문자 보존**: 최종 신호명(Leaf)의 비트 범위(`[31:0]`), 배열 인덱스(`[15]`) 등은 보존됩니다. 3\. **구분 기준**: 마지막 delimiter 이후의 요소는 신호명으로 취급하여 보존하고, 그 이전 요소들은 모듈 경로로 취급하여 마스킹합니다. 4\. **정규식 패턴**: `top_module(\.|\/)([^\/\.]+)(\.|\/).*`와 같은 패턴으로 delimiter를 기준으로 분할하되, 각 구분자 사이의 모든 문자(대괄호 포함)를 하나의 요소로 취급합니다. |
 

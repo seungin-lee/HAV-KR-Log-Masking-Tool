@@ -21,6 +21,10 @@
   * **예시**: 
     * Dot delimiter: `hdl_top.cpu.alu.adder.signal[7:0]` → `hdl_top.*.*.*.signal[7:0]`
     * Slash delimiter: `hdl_top/cpu/alu/adder/signal[7:0]` → `hdl_top/*/*/*/*/signal[7:0]`
+  * **Flattening 마스킹 지원**: 컴파일러가 계층 구조를 flattening한 경우에도 마스킹을 지원합니다.
+    * Top 모듈과 첫 번째 delimiter 사이에 추가 문자가 있는 경우 `<FLATTENING>`으로 마스킹
+    * 예시: `tb_dut_a_b_c.d.e` → `tb_dut<FLATTENING>.*.e`
+    * 이 기능은 GUI 체크박스로 선택적 활성화 가능
   * **특수문자 처리**: 
     * **모듈 경로의 인덱스**: Generate 문으로 생성된 모듈 인스턴스의 인덱스(`[0]`, `[1]` 등)는 해당 모듈과 함께 마스킹됩니다.
     * **신호명의 특수문자**: 최종 신호명(Leaf)에 포함된 비트 범위(`[7:0]`), 인덱스(`[15]`) 등은 보존됩니다.
@@ -74,6 +78,7 @@
 
 * **사용자 입력:** GUI를 통해 Top 모듈 이름(hdl\_top 등)과 경로 구분자(delimiter)를 필수로 입력받습니다.  
 * **Delimiter 설정:** 사용자가 `.` (dot) 또는 `/` (slash) 중 하나를 선택할 수 있습니다.
+* **Flattening 마스킹 옵션:** GUI 체크박스를 통해 flattening된 경로 마스킹 기능을 선택적으로 활성화할 수 있습니다.
 * **처리 단계:**  
   1. 로그 라인에서 지정된 Top Module Name으로 시작하는 Hierarchy Path를 정규식으로 탐지합니다.  
   2. 탐지된 Path를 사용자가 선택한 경로 구분자로 분할합니다.  
@@ -88,6 +93,10 @@
   * **Generate 모듈**: `tb_dut.port[0].segment.address_signal` → `tb_dut.*.*.address_signal`
   * **Generate + 신호 인덱스**: `tb_dut.memory[1].bank[0].data[7:0]` → `tb_dut.*.*.data[7:0]`
   * **Slash delimiter**: `hdl_top/memory[0]/controller/addr_bus[15:0]` → `hdl_top/*/*/addr_bus[15:0]`
+  * **Flattening 경로** (옵션 활성화 시):
+    * `tb_dut_a_b_c.d.e` → `tb_dut<FLATTENING>.*.e`
+    * `hdl_top_cpu_alu.adder.result[7:0]` → `hdl_top<FLATTENING>.*.result[7:0]`
+    * `tb_top_module_x.y.z.signal` → `tb_top<FLATTENING>.*.*.signal`
 
 #### **4.3.3. 동적 마스킹 규칙 관리 로직**
 
