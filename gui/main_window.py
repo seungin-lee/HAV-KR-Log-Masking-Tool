@@ -778,9 +778,8 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     
     # Set application properties
-    app.setApplicationName("Log Masking Tool")
-    app.setApplicationVersion("1.0")
-    app.setOrganizationName("YourCompany")
+    app.setApplicationName(AppInfo.APP_NAME)
+    app.setApplicationVersion(AppInfo.VERSION)
     
     # Create and show main window
     window = MainWindow()

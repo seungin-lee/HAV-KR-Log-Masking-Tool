@@ -174,8 +174,6 @@ def setup_application() -> QApplication:
     # Set application metadata from central config
     app.setApplicationName(AppInfo.APP_NAME)
     app.setApplicationVersion(AppInfo.APP_VERSION.replace('v', ''))  # Remove 'v' prefix for Qt
-    app.setOrganizationName(AppInfo.ORGANIZATION)
-    app.setOrganizationDomain(AppInfo.ORGANIZATION_DOMAIN)
     
     # Set application icon (you can replace this with an actual icon file)
     # app.setWindowIcon(QIcon("icon.ico"))

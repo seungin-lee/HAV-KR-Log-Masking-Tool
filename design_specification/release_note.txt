@@ -1,4 +1,13 @@
 ====================================
+v1.1.0
+Release Date: 2025-12-04
+Description
+- Enhance
+-- Masking logic can handle 'flattening signal path'.
+-- Masking Rule can be moved up and down, so controlling
+   masking sequence is available without modifying config.json itself.
+
+====================================
 v1.0.0
 Release Date: 2025-11-13
 Description

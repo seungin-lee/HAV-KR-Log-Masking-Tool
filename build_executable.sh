@@ -82,6 +82,11 @@ if [ -f "dist/HAV-KR-Log-Masking-Tool" ]; then
         cp LICENSE "dist/package/$PACKAGE_NAME/"
     fi
 
+    # Copy release_note.txt if exists
+    if [ -f "design_specification/release_note.txt" ]; then
+        cp design_specification/release_note.txt "dist/package/$PACKAGE_NAME/"
+    fi
+
     # Create release directory and archive
     echo "Creating release archive..."
     mkdir -p release
