@@ -92,6 +92,8 @@ Output: `dist/HAV-KR-Log-Masking-Tool`
 
 1. **Configure Masking Rules**
    - Set the top module name (e.g., `hdl_top`, `tb_top`)
+   - Set hierarchy delimiter (default: `.` for dot, can be changed to `/` for slash)
+   - **Flattening Masking**: Enable to handle compiler-flattened paths (e.g., `tb_dut_a_b_c.d.e` → `tb_dut<FLATTENING>.*.e`)
    - Add custom masking patterns and replacements
    - **Order Matters**: Rules are applied sequentially in the order listed
    - **Reorder Rules**: Select a rule and use "↑ Move Up" or "↓ Move Down" buttons to change rule order
@@ -188,6 +190,24 @@ Pattern: "secret_[a-z0-9]+"         → Replacement: "***_SECRET"
 [ERROR] Invalid data at hdl_top.*.*.*.addr[31:0]
 [DEBUG] tb_top.dut.processor.execution_unit.result ready
 ```
+
+### Flattening Masking (Compiler-Flattened Paths)
+
+When enabled, handles compiler-flattened hierarchy paths where intermediate modules are concatenated into the top module name.
+
+**Input (with flattening enabled):**
+```
+[INFO] tb_dut_a_b_c.d.e = 1'b0
+[ERROR] Signal tb_dut_module1_module2.submodule.data[7:0] corrupted
+```
+
+**Output (with tb_dut as top module, flattening enabled):**
+```
+[INFO] tb_dut<FLATTENING>.*.e = 1'b0
+[ERROR] Signal tb_dut<FLATTENING>.*.data[7:0] corrupted
+```
+
+**Note**: The text between the top module name and the first delimiter is replaced with `<FLATTENING>` marker, and remaining hierarchy is masked normally.
 
 ### Custom Pattern Masking
 

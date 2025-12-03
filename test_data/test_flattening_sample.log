@@ -1,0 +1,5 @@
+[INFO] Normal hierarchy: tb_dut.module1.module2.signal_a = 1'b0
+[ERROR] Flattened hierarchy: tb_dut_a_b_c.d.e = 1'b1
+[DEBUG] Another flattened: tb_dut_module1_module2.submodule.data[7:0] = 8'hFF
+[WARNING] Normal with bit range: tb_dut.cpu.alu.result[31:0] = 32'h12345678
+[INFO] Flattened with multiple middle: tb_dut_x_y_z.m1.m2.m3.signal = valid
