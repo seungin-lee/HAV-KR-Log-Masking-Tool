@@ -8,7 +8,7 @@ and setting the top module name for SoC hierarchy path masking.
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, 
                             QPushButton, QTableView, QAbstractItemView, QMessageBox, 
                             QHeaderView, QGroupBox, QFormLayout, QTextEdit, 
-                            QSplitter, QFrame, QComboBox)
+                            QSplitter, QFrame, QComboBox, QCheckBox)
 from PyQt5.QtCore import (Qt, QAbstractTableModel, QModelIndex, pyqtSignal, 
                          QVariant)
 from PyQt5.QtGui import QFont, QIcon
@@ -232,6 +232,7 @@ class RulesEditor(QWidget):
     rules_updated = pyqtSignal(list)  # Emitted when rules are changed
     top_module_changed = pyqtSignal(str)  # Emitted when top module name changes
     delimiter_changed = pyqtSignal(str)  # Emitted when hierarchy delimiter changes
+    flattening_changed = pyqtSignal(bool)  # Emitted when flattening option changes
     load_config_requested = pyqtSignal()  # Emitted when load button is clicked
     save_config_requested = pyqtSignal()  # Emitted when save button is clicked
     
@@ -279,9 +280,17 @@ class RulesEditor(QWidget):
         self.delimiter_combo.setToolTip("Select the delimiter used in hierarchy paths")
         layout.addRow("Path Delimiter:", self.delimiter_combo)
         
+        # Flattening masking checkbox
+        self.flattening_checkbox = QCheckBox("Mask Flattening Paths")
+        self.flattening_checkbox.setToolTip(
+            "Enable to mask flattened paths like 'tb_dut_a_b_c.d.e' → 'tb_dut<FLATTENING>.*.e'"
+        )
+        layout.addRow("", self.flattening_checkbox)
+        
         # Explanation label
         explanation = QLabel("The top module name is used to identify SoC hierarchy paths.\n"
-                           "Example: 'hdl_top.cpu.alu.adder.signal' → 'hdl_top.*.*.*.signal'")
+                           "Example: 'hdl_top.cpu.alu.adder.signal' → 'hdl_top.*.*.*.signal'\n"
+                           "Flattening: 'tb_dut_a_b_c.d.e' → 'tb_dut<FLATTENING>.*.e'")
         explanation.setWordWrap(True)
         explanation.setStyleSheet("color: gray; font-style: italic;")
         layout.addWidget(explanation)
@@ -370,6 +379,9 @@ class RulesEditor(QWidget):
         # Delimiter changes
         self.delimiter_combo.currentTextChanged.connect(self._on_delimiter_changed)
         
+        # Flattening option changes
+        self.flattening_checkbox.stateChanged.connect(self._on_flattening_changed)
+        
         # Rules table buttons
         self.add_rule_btn.clicked.connect(self._add_rule)
         self.remove_rule_btn.clicked.connect(self._remove_selected_rules)
@@ -400,6 +412,11 @@ class RulesEditor(QWidget):
         delimiter = self.delimiter_combo.currentData()
         if delimiter:
             self.delimiter_changed.emit(delimiter)
+    
+    def _on_flattening_changed(self):
+        """Handle flattening option changes"""
+        is_enabled = self.flattening_checkbox.isChecked()
+        self.flattening_changed.emit(is_enabled)
     
     def _add_rule(self):
         """Add a new empty rule"""
@@ -545,6 +562,14 @@ class RulesEditor(QWidget):
     def get_hierarchy_delimiter(self) -> str:
         """Get the current hierarchy delimiter"""
         return self.delimiter_combo.currentData() or "."
+    
+    def set_mask_flattening(self, enabled: bool):
+        """Set the mask flattening option"""
+        self.flattening_checkbox.setChecked(enabled)
+    
+    def get_mask_flattening(self) -> bool:
+        """Get the current mask flattening option"""
+        return self.flattening_checkbox.isChecked()
     
     def set_rules(self, rules: List[Dict[str, str]]):
         """Set the masking rules"""

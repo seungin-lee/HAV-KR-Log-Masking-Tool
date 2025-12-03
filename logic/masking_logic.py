@@ -20,7 +20,7 @@ class MaskingLogic:
     Core masking logic implementation for SoC hierarchy paths and custom rules
     """
     
-    def __init__(self, top_module_name: str, masking_rules: List[Dict[str, str]], hierarchy_delimiter: str = '.'):
+    def __init__(self, top_module_name: str, masking_rules: List[Dict[str, str]], hierarchy_delimiter: str = '.', mask_flattening: bool = False):
         """
         Initialize MaskingLogic with configuration
         
@@ -28,10 +28,12 @@ class MaskingLogic:
             top_module_name: Top module name for hierarchy path masking
             masking_rules: List of custom masking rules with 'pattern' and 'replacement' keys
             hierarchy_delimiter: Delimiter for hierarchy paths ('.' or '/')
+            mask_flattening: Enable flattening masking for compiler-flattened hierarchy paths
         """
         self.top_module_name = top_module_name
         self.masking_rules = masking_rules
         self.hierarchy_delimiter = hierarchy_delimiter
+        self.mask_flattening = mask_flattening
         
         # Compile regex patterns for efficiency
         self._compile_patterns()
@@ -43,18 +45,27 @@ class MaskingLogic:
         # Pattern for detecting SoC hierarchy paths with dynamic delimiter
         # Supports both '.' and '/' delimiters
         # Supports module indices like [0], [1] and signal bit ranges like [7:0], [15]
+        # When mask_flattening is enabled, also supports flattened module names like tb_dut_a_b_c
         escaped_top = re.escape(self.top_module_name)
         escaped_delimiter = re.escape(self.hierarchy_delimiter)
         
         # Pattern matches: 
         # - Module names with optional indices: cpu, port[0], memory[1]
         # - Signal names with optional bit ranges: data[7:0], addr[15], clk
-        # Full pattern: top_module<delim>module1[optional_idx]<delim>...signal[optional_range]
+        # - Flattened module names: tb_dut_a_b_c (when mask_flattening is enabled)
         module_element = r'[a-zA-Z_][a-zA-Z0-9_]*(?:\[[0-9]+\])?'  # module with optional index
         signal_element = r'[a-zA-Z_][a-zA-Z0-9_]*(?:\[(?:[0-9]+(?::[0-9]+)?|[0-9]+)\])?'  # signal with optional bit range
         
+        # Top module can be either exact name or name with flattening suffix
+        if self.mask_flattening:
+            # Allow top module to have additional characters (flattening)
+            top_module_pattern = rf'{escaped_top}[a-zA-Z0-9_]*'
+        else:
+            # Exact top module name only
+            top_module_pattern = escaped_top
+        
         self.hierarchy_pattern = re.compile(
-            rf'\b{escaped_top}{escaped_delimiter}(?:{module_element}{escaped_delimiter})+{signal_element}\b'
+            rf'\b{top_module_pattern}{escaped_delimiter}(?:{module_element}{escaped_delimiter})+{signal_element}\b'
         )
         
         # Compile custom rule patterns
@@ -77,10 +88,14 @@ class MaskingLogic:
         Preserves Top module and Leaf signal names, masks middle path elements.
         Handles module indices (port[0]) and signal bit ranges (data[7:0]) correctly.
         
+        When mask_flattening is enabled, also handles compiler-flattened paths:
+        - tb_dut_a_b_c.d.e -> tb_dut<FLATTENING>.*.e
+        
         Examples:
         - Dot delimiter: hdl_top.cpu.alu.adder_unit.sum_result[31:0] -> hdl_top.*.*.*.sum_result[31:0]
         - Generate modules: tb_dut.port[0].segment.address_signal -> tb_dut.*.*.address_signal
         - Slash delimiter: hdl_top/memory[0]/controller/addr_bus[15:0] -> hdl_top/*/*/addr_bus[15:0]
+        - Flattened path: tb_dut_a_b_c.d.e -> tb_dut<FLATTENING>.*.e (when mask_flattening=True)
         
         Args:
             line: Input line to process
@@ -88,29 +103,41 @@ class MaskingLogic:
         Returns:
             Line with hierarchy paths masked
         """
+        result = line
+        delimiter = self.hierarchy_delimiter
+        
+        # Mask hierarchy paths (with or without flattening)
         def mask_path(match):
             full_path = match.group(0)
-            delimiter = self.hierarchy_delimiter
             path_elements = full_path.split(delimiter)
             
             if len(path_elements) < 3:
                 # If less than 3 elements (top.signal), return as-is
                 return full_path
             
-            # Extract Top, middle elements, and Leaf
-            top = path_elements[0]  # Always preserve top module
+            # First element should be top module (or top module with flattening)
+            first_element = path_elements[0]
             leaf = path_elements[-1]  # Always preserve leaf signal (with bit ranges)
             middle_count = len(path_elements) - 2
             
+            # Check if first element has flattening (starts with top module but has extra text)
+            if self.mask_flattening and first_element.startswith(self.top_module_name) and len(first_element) > len(self.top_module_name):
+                # This is a flattened path like "tb_dut_a_b_c"
+                # Replace with "tb_dut<FLATTENING>"
+                top = f"{self.top_module_name}<FLATTENING>"
+            else:
+                # Normal top module
+                top = first_element
+            
             # Create masked middle elements - all middle modules become '*'
-            # This includes modules with indices like port[0] -> *
             masked_middle = ['*'] * middle_count
             
             # Reconstruct path with same delimiter
             masked_path = delimiter.join([top] + masked_middle + [leaf])
             return masked_path
         
-        return self.hierarchy_pattern.sub(mask_path, line)
+        result = self.hierarchy_pattern.sub(mask_path, result)
+        return result
     
     def apply_regex_rules(self, line: str) -> str:
         """

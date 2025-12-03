@@ -332,12 +332,13 @@ class PreviewWorker(QThread):
             top_module = self.config_manager.top_module_name
             rules = self.config_manager.get_masking_rules()
             delimiter = self.config_manager.hierarchy_delimiter
+            mask_flattening = self.config_manager.mask_flattening
             
             if not top_module:
                 self.error_occurred.emit("Top Module Name is not configured.")
                 return
                 
-            masking_logic = MaskingLogic(top_module, rules, delimiter)
+            masking_logic = MaskingLogic(top_module, rules, delimiter, mask_flattening)
             
             # Generate preview (process entire file)
             lines = content.split('\n')

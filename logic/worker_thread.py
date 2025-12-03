@@ -40,6 +40,7 @@ class MaskingWorkerThread(QThread):
         self.file_paths = []
         self.top_module_name = ""
         self.hierarchy_delimiter = "."  # Default to dot delimiter
+        self.mask_flattening = False     # Enable flattening masking
         self.masking_rules = []
         self.output_directory = None
         self.overwrite_conflicts = False  # Whether to overwrite conflicting files
@@ -59,6 +60,7 @@ class MaskingWorkerThread(QThread):
     def configure_task(self, file_paths: List[str], top_module_name: str, 
                       masking_rules: List[Dict[str, str]], 
                       hierarchy_delimiter: str = ".",
+                      mask_flattening: bool = False,
                       output_directory: str = None) -> None:
         """
         Configure the masking task parameters (always uses safe separate output)
@@ -68,11 +70,13 @@ class MaskingWorkerThread(QThread):
             top_module_name: Top module name for hierarchy masking
             masking_rules: List of custom masking rules
             hierarchy_delimiter: Hierarchy path delimiter ('.' or '/')
+            mask_flattening: Enable flattening masking for compiler-flattened paths
             output_directory: User-specified output directory (None for default)
         """
         self.file_paths = file_paths[:]  # Copy the list
         self.top_module_name = top_module_name
         self.hierarchy_delimiter = hierarchy_delimiter
+        self.mask_flattening = mask_flattening
         self.masking_rules = masking_rules[:]  # Copy the list
         self._should_stop = False
         
@@ -138,7 +142,7 @@ class MaskingWorkerThread(QThread):
         
         try:
             # Initialize masking logic
-            masking_logic = MaskingLogic(self.top_module_name, self.masking_rules, self.hierarchy_delimiter)
+            masking_logic = MaskingLogic(self.top_module_name, self.masking_rules, self.hierarchy_delimiter, self.mask_flattening)
             
             # Validate configuration
             is_valid, errors = masking_logic.validate_configuration()

@@ -35,6 +35,7 @@ class ConfigManager:
         # Internal data storage
         self._top_module_name = ""
         self._hierarchy_delimiter = "."  # Default to dot delimiter
+        self._mask_flattening = False  # Default to not masking flattening
         self._masking_rules = []  # List of {"pattern": str, "replacement": str}
         
         # Ensure config directory exists
@@ -54,6 +55,7 @@ class ConfigManager:
                 
                 self._top_module_name = config_data.get('top_module_name', '')
                 self._hierarchy_delimiter = config_data.get('hierarchy_delimiter', '.')
+                self._mask_flattening = config_data.get('mask_flattening', False)
                 self._masking_rules = config_data.get('masking_rules', [])
                 
                 print(f"Configuration loaded from {self.config_file}")
@@ -70,6 +72,7 @@ class ConfigManager:
         """
         self._top_module_name = "hdl_top"
         self._hierarchy_delimiter = "."  # Default to dot delimiter
+        self._mask_flattening = False  # Default to not masking flattening
         self._masking_rules = [
             {"pattern": "project_alpha", "replacement": "PROJECT_***"},
             {"pattern": r"\b[A-Z]{2,}_\d{4}\b", "replacement": "CODE_****"}
@@ -83,6 +86,7 @@ class ConfigManager:
         config_data = {
             'top_module_name': self._top_module_name,
             'hierarchy_delimiter': self._hierarchy_delimiter,
+            'mask_flattening': self._mask_flattening,
             'masking_rules': self._masking_rules
         }
         
@@ -165,6 +169,21 @@ class ConfigManager:
             self._hierarchy_delimiter = value
         else:
             raise ValueError("Hierarchy delimiter must be '.' or '/'")
+    
+    @property
+    def mask_flattening(self) -> bool:
+        """Get the current mask flattening option"""
+        return self._mask_flattening
+    
+    @mask_flattening.setter
+    def mask_flattening(self, value: bool) -> None:
+        """
+        Set mask flattening option (no automatic save - use save_config() explicitly)
+        
+        Args:
+            value: True to enable flattening masking, False to disable
+        """
+        self._mask_flattening = bool(value)
     
     def get_masking_rules(self) -> List[Dict[str, str]]:
         """
@@ -273,6 +292,7 @@ class ConfigManager:
             config_data = {
                 'top_module_name': self._top_module_name,
                 'hierarchy_delimiter': self._hierarchy_delimiter,
+                'mask_flattening': self._mask_flattening,
                 'masking_rules': self._masking_rules
             }
             

@@ -429,6 +429,7 @@ class MainWindow(QMainWindow):
         self.rules_editor.rules_updated.connect(self._on_rules_updated)
         self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
         self.rules_editor.delimiter_changed.connect(self._on_delimiter_changed)
+        self.rules_editor.flattening_changed.connect(self._on_flattening_changed)
         self.rules_editor.load_config_requested.connect(self._load_config_file)
         self.rules_editor.save_config_requested.connect(self._save_config)
         
@@ -451,6 +452,7 @@ class MainWindow(QMainWindow):
         self.rules_editor.top_module_changed.disconnect()
         self.rules_editor.rules_updated.disconnect()
         self.rules_editor.delimiter_changed.disconnect()
+        self.rules_editor.flattening_changed.disconnect()
         
         try:
             # Load top module name
@@ -459,12 +461,16 @@ class MainWindow(QMainWindow):
             # Load hierarchy delimiter
             self.rules_editor.set_hierarchy_delimiter(self.config_manager.hierarchy_delimiter)
             
+            # Load flattening masking option
+            self.rules_editor.set_mask_flattening(self.config_manager.mask_flattening)
+            
             # Load masking rules
             self.rules_editor.set_rules(self.config_manager.get_masking_rules())
         finally:
             # Reconnect signals
             self.rules_editor.top_module_changed.connect(self._on_top_module_changed)
             self.rules_editor.delimiter_changed.connect(self._on_delimiter_changed)
+            self.rules_editor.flattening_changed.connect(self._on_flattening_changed)
             self.rules_editor.rules_updated.connect(self._on_rules_updated)
     
     def _on_file_selection_changed(self, selected_files: List[str]):
@@ -493,6 +499,10 @@ class MainWindow(QMainWindow):
     def _on_delimiter_changed(self, delimiter: str):
         """Handle hierarchy delimiter changes (in memory only - no auto save)"""
         self.config_manager.hierarchy_delimiter = delimiter
+    
+    def _on_flattening_changed(self, enabled: bool):
+        """Handle flattening masking option changes (in memory only - no auto save)"""
+        self.config_manager.mask_flattening = enabled
     
     def _show_preview_window(self):
         """Show the preview window"""
@@ -617,6 +627,7 @@ class MainWindow(QMainWindow):
             top_module_name=self.rules_editor.get_top_module_name(),
             masking_rules=self.rules_editor.get_rules(),
             hierarchy_delimiter=self.rules_editor.get_hierarchy_delimiter(),
+            mask_flattening=self.rules_editor.get_mask_flattening(),
             output_directory=output_options.get('output_directory')
         )
         
